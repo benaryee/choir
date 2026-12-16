@@ -8,7 +8,7 @@ ChoirParts turns an uploaded choral score (PDF/image) into per-voice (SATB) prac
 - `backend/app/pipeline/` — the staged pipeline orchestrated by `runner.py`: `preprocess.py` (PDF→images, deskew/denoise) → `omr.py` → `parts.py` (music21 voice split + MIDI) → `synth.py` (FluidSynth+ffmpeg→MP3). `sample.py` is a deterministic SATB fallback.
 - `frontend/src/` — `App.tsx` drives screen state from job status; `components/` are the screens; `hooks/useJobStatus.ts` polls; `api.ts` wraps endpoints; `types.ts` mirrors backend schemas.
 
-Two runtime modes are wired through `USE_CELERY`: in-process `ThreadPoolExecutor` + `InMemoryJobStore` for dev, or Celery worker + `RedisJobStore` for prod. `STORAGE_BACKEND` selects local-disk vs S3. The OMR engine is a cascade (Audiveris → GPT-4o Vision → sample), falling back to the manual-correction UI when confidence is below `OMR_MANUAL_THRESHOLD`.
+Two runtime modes are wired through `USE_CELERY`: in-process `ThreadPoolExecutor` + `InMemoryJobStore` for dev, or Celery worker + `RedisJobStore` for prod. `STORAGE_BACKEND` selects local-disk vs S3. The OMR engine is a cascade (Audiveris → Claude Vision → sample), falling back to the manual-correction UI when confidence is below `OMR_MANUAL_THRESHOLD`.
 
 ## Build, Test, and Development Commands
 

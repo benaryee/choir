@@ -32,17 +32,13 @@ class Settings(BaseSettings):
     # OMR: Audiveris
     audiveris_cmd: str = ""
     # A successful Audiveris transcription parses to ~0.6; keep the trust
-    # threshold below that so we don't fall through to the weaker Vision model.
+    # threshold below that so we don't fall through to the weaker Claude reading.
     omr_confidence_threshold: float = 0.5
     omr_manual_threshold: float = 0.4
 
-    # OMR: GPT-4o Vision
-    openai_api_key: str = ""
-    openai_vision_model: str = "gpt-4o"
-
-    # OMR: Claude tonic sol-fa transcription (for scores with no staff notation)
+    # OMR: Claude, for sol-fa scores and as the fallback for staff notation
     anthropic_api_key: str = ""
-    anthropic_vision_model: str = "claude-opus-5"
+    anthropic_vision_model: str = "claude-opus-5-5"
     # An OMR result with fewer notes than this per page is treated as a failed
     # read (e.g. Audiveris finding no staves on a sol-fa page) rather than
     # trusted, so the cascade moves on instead of emitting a near-empty score.

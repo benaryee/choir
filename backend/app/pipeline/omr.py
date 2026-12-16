@@ -5,7 +5,7 @@ Strategy:
        A result with almost no notes (e.g. no staves found) counts as a failure.
     2. Tonic sol-fa: if Audiveris fails or is unsure, Claude checks whether the
        pages are sol-fa and, if so, transcribes them (see ``solfa_vision``).
-    3. Fallback: if confidence < ``OMR_CONFIDENCE_THRESHOLD``, call GPT-4o Vision.
+    3. Fallback: if confidence < ``OMR_CONFIDENCE_THRESHOLD``, ask Claude to read the staves.
     4. If confidence is still below ``OMR_MANUAL_THRESHOLD``, the runner surfaces
        the manual-correction UI.
     5. Local-dev safety net: if no engine is configured, emit a sample SATB
@@ -15,7 +15,6 @@ Each engine returns an :class:`OmrResult` (MusicXML text + confidence + method).
 """
 from __future__ import annotations
 
-import base64
 import logging
 import re
 import subprocess
@@ -28,15 +27,16 @@ from pathlib import Path
 from ..config import Settings
 from ..models import OmrMethod
 from . import solfa as solfa_mod
+from .claude_vision import read_pages
 from .sample import sample_satb_musicxml
 from .solfa_vision import transcribe_solfa_pages
 
 logger = logging.getLogger(__name__)
 
-GPT4O_PROMPT = (
-    "This is a page of choral sheet music. Please output a valid MusicXML "
-    "representation of all voice parts (Soprano, Alto, Tenor, Bass) that you "
-    "can identify. Return only the MusicXML XML, nothing else."
+STAFF_PROMPT = (
+    "These images are the pages of one choral score, in order. Please output a "
+    "valid MusicXML representation of all voice parts (Soprano, Alto, Tenor, "
+    "Bass) that you can identify. Return only the MusicXML XML, nothing else."
 )
 
 
@@ -201,48 +201,18 @@ def _strip_code_fence(text: str) -> str:
     return text.strip()
 
 
-def run_gpt4o_vision(image_paths: list[Path], settings: Settings) -> OmrResult | None:
-    """Send page images to GPT-4o Vision and parse the returned MusicXML."""
-    if not settings.openai_api_key:
-        return None
-    try:
-        from openai import OpenAI
-    except ImportError:
+def run_claude_vision(image_paths: list[Path], settings: Settings) -> OmrResult | None:
+    """Have Claude read staff-notation pages and parse the returned MusicXML."""
+    raw = read_pages(image_paths, STAFF_PROMPT, settings, max_tokens=128000)
+    if raw is None:
         return None
 
-    try:
-        client = OpenAI(api_key=settings.openai_api_key)
-    except Exception as exc:
-        # e.g. SDK/httpx version mismatch; fall back instead of failing the job.
-        logger.warning("OpenAI client init failed: %s", exc)
-        return None
-
-    content: list[dict] = [{"type": "text", "text": GPT4O_PROMPT}]
-    for path in image_paths:
-        b64 = base64.b64encode(path.read_bytes()).decode("ascii")
-        content.append(
-            {
-                "type": "image_url",
-                "image_url": {"url": f"data:image/png;base64,{b64}"},
-            }
-        )
-
-    try:
-        resp = client.chat.completions.create(
-            model=settings.openai_vision_model,
-            messages=[{"role": "user", "content": content}],
-            temperature=0,
-        )
-    except Exception:
-        return None
-
-    raw = resp.choices[0].message.content or ""
     musicxml = _strip_code_fence(raw)
     if "<score-partwise" not in musicxml and "<score-timewise" not in musicxml:
         return None
     # Vision output is plausible but unverified; keep below the Audiveris band so
     # the runner still recommends a manual review.
-    return OmrResult(musicxml=musicxml, confidence=0.55, method=OmrMethod.GPT4O_VISION)
+    return OmrResult(musicxml=musicxml, confidence=0.55, method=OmrMethod.CLAUDE_VISION)
 
 
 def run_omr(image_paths: list[Path], settings: Settings) -> OmrResult:
@@ -261,7 +231,7 @@ def run_omr(image_paths: list[Path], settings: Settings) -> OmrResult:
     if solfa is not None:
         return solfa
 
-    fallback = run_gpt4o_vision(image_paths, settings)
+    fallback = run_claude_vision(image_paths, settings)
     if fallback is not None and not _has_enough_notes(fallback, pages, settings):
         fallback = None
     if fallback is not None:

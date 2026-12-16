@@ -1,6 +1,6 @@
 """Claude transcription of tonic sol-fa page images.
 
-Audiveris and the GPT-4o prompt both expect staff notation, so a score printed
+Audiveris and the staff-notation prompt in ``omr`` both expect staff notation, so a score printed
 in tonic sol-fa (common for West African and British hymnal choirs) comes back
 near-empty. This module asks Claude to read the page images, decide which
 notation they use and, for sol-fa, rewrite every voice in the text grammar that
@@ -9,13 +9,13 @@ uploaded ``.solfa`` file.
 """
 from __future__ import annotations
 
-import base64
 import json
 import logging
 import re
 from pathlib import Path
 
 from ..config import Settings
+from .claude_vision import read_pages
 
 logger = logging.getLogger(__name__)
 
@@ -84,34 +84,6 @@ _OUTPUT_SCHEMA = {
 }
 
 
-_MAX_IMAGE_BYTES = 4_500_000  # the API rejects images over 5 MB
-_DOWNSCALE_LONG_EDGE = 2400
-
-
-def _image_block(path: Path) -> dict:
-    data = path.read_bytes()
-    media_type = "image/jpeg" if path.suffix.lower() in (".jpg", ".jpeg") else "image/png"
-    if len(data) > _MAX_IMAGE_BYTES:
-        # Noisy scans at 300 dpi can exceed the limit; a grayscale page at
-        # ~200 dpi keeps sol-fa subscripts legible at a fraction of the size.
-        import cv2
-
-        gray = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
-        scale = _DOWNSCALE_LONG_EDGE / max(gray.shape)
-        if scale < 1:
-            gray = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
-        data = cv2.imencode(".png", gray)[1].tobytes()
-        media_type = "image/png"
-    return {
-        "type": "image",
-        "source": {
-            "type": "base64",
-            "media_type": media_type,
-            "data": base64.standard_b64encode(data).decode("ascii"),
-        },
-    }
-
-
 def _fit_measures(voice_text: str, beats: int) -> tuple[str, list[int]]:
     """Pad/trim each measure to ``beats`` beats so a misread can't desync voices.
 
@@ -156,47 +128,15 @@ def transcribe_solfa_pages(image_paths: list[Path], settings: Settings) -> str |
     Returns ``None`` when Claude isn't configured, the call fails, or the pages
     aren't tonic sol-fa - the caller then continues down the OMR cascade.
     """
-    if not settings.anthropic_api_key or not image_paths:
+    text = read_pages(
+        image_paths,
+        TRANSCRIBE_PROMPT,
+        settings,
+        max_tokens=64000,
+        output_format={"type": "json_schema", "schema": _OUTPUT_SCHEMA},
+    )
+    if text is None:
         return None
-    try:
-        import anthropic
-    except ImportError:
-        return None
-
-    client = anthropic.Anthropic(api_key=settings.anthropic_api_key)
-    content: list[dict] = [_image_block(p) for p in image_paths]
-    content.append({"type": "text", "text": TRANSCRIBE_PROMPT})
-
-    try:
-        # Streaming: a full score can be a long response, which would risk an
-        # HTTP timeout as a single blocking request.
-        with client.beta.messages.stream(
-            model=settings.anthropic_vision_model,
-            max_tokens=64000,
-            thinking={"type": "adaptive"},
-            output_config={
-                "effort": "high",
-                "format": {"type": "json_schema", "schema": _OUTPUT_SCHEMA},
-            },
-            # Re-run on Anthropic's recommended model if a safety classifier
-            # declines the request, instead of failing the job.
-            betas=["server-side-fallback-2026-07-01"],
-            fallbacks="default",
-            messages=[{"role": "user", "content": content}],
-        ) as stream:
-            message = stream.get_final_message()
-    except anthropic.APIError as exc:
-        logger.warning("Claude sol-fa transcription failed: %s", exc)
-        return None
-
-    if message.stop_reason != "end_turn":
-        logger.warning(
-            "Claude sol-fa transcription stopped early (%s, request %s)",
-            message.stop_reason, message._request_id,
-        )
-        return None
-
-    text = next((b.text for b in message.content if b.type == "text"), "")
     try:
         data = json.loads(text)
     except json.JSONDecodeError:

@@ -46,7 +46,7 @@ class VoicePart(str, Enum):
 
 class OmrMethod(str, Enum):
     AUDIVERIS = "audiveris"
-    GPT4O_VISION = "gpt4o_vision"
+    CLAUDE_VISION = "claude_vision"  # staff pages read by Claude
     SAMPLE = "sample"
     SOLFA = "solfa"  # input was a tonic sol-fa file; no OMR needed
     CLAUDE_SOLFA = "claude_solfa"  # sol-fa page images transcribed by Claude

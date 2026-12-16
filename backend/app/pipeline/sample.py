@@ -1,7 +1,7 @@
 """Generates a valid SATB MusicXML sample.
 
 Used as the final OMR fallback so the upload -> OMR -> MusicXML -> parts flow
-runs end to end in local dev without Audiveris or an OpenAI key configured.
+runs end to end in local dev without Audiveris or an Anthropic key configured.
 """
 from __future__ import annotations
 
