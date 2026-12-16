@@ -28,6 +28,7 @@ from ..config import Settings
 from ..models import OmrMethod
 from . import solfa as solfa_mod
 from .claude_vision import read_pages
+from .closed_score import normalise_closed_score
 from .sample import sample_satb_musicxml
 from .solfa_vision import transcribe_solfa_pages
 
@@ -47,16 +48,65 @@ class OmrResult:
     method: OmrMethod
 
 
-def _read_musicxml_from_output(out_dir: Path) -> str | None:
-    """Audiveris writes either a .mxl (zip) or .musicxml file; read whichever."""
-    for mxl in sorted(out_dir.glob("**/*.mxl")):
-        with zipfile.ZipFile(mxl) as zf:
-            for name in zf.namelist():
-                if name.endswith((".xml", ".musicxml")) and "META-INF" not in name:
-                    return zf.read(name).decode("utf-8")
-    for xml in sorted(out_dir.glob("**/*.musicxml")) + sorted(out_dir.glob("**/*.xml")):
-        return xml.read_text(encoding="utf-8")
-    return None
+def _read_musicxml(path: Path) -> str:
+    """Audiveris writes either a .mxl (zip) or a plain MusicXML file."""
+    if path.suffix != ".mxl":
+        return path.read_text(encoding="utf-8")
+    with zipfile.ZipFile(path) as zf:
+        for name in zf.namelist():
+            if name.endswith((".xml", ".musicxml")) and "META-INF" not in name:
+                return zf.read(name).decode("utf-8")
+    return ""
+
+
+def _read_musicxml_from_output(out_dir: Path, image_paths: list[Path]) -> str | None:
+    """Collect Audiveris's exports into one score, in page order.
+
+    Each input image is exported as its own file, named after the image (and
+    split further into ``.mvt1``, ``.mvt2`` ... when a page holds more than one
+    piece), so a three-page score arrives as three scores to be joined.
+    """
+    exported = sorted(
+        path for path in out_dir.glob("**/*")
+        if path.suffix in (".mxl", ".musicxml", ".xml")
+    )
+    by_page = [
+        path for image in image_paths
+        for path in exported if path.name.startswith(image.stem + ".")
+    ]
+    scores = [text for text in map(_read_musicxml, by_page or exported) if text]
+    return _join_scores(scores) if scores else None
+
+
+def _join_scores(scores: list[str]) -> str:
+    """Append the measures of each later score to the parts of the first."""
+    if len(scores) == 1:
+        return scores[0]
+    try:
+        root = ET.fromstring(scores[0])
+    except ET.ParseError:
+        return scores[0]
+    parts = root.findall("part")
+    for page, text in enumerate(scores[1:], start=2):
+        try:
+            more = ET.fromstring(text).findall("part")
+        except ET.ParseError:
+            more = []
+        if len(more) != len(parts):
+            logger.warning(
+                "Audiveris read %d part(s) on page %d but %d on page 1; leaving that page out",
+                len(more), page, len(parts),
+            )
+            continue
+        for part, extra in zip(parts, more):
+            measures = part.findall("measure")
+            last = measures[-1].get("number", "") if measures else ""
+            number = int(last) if last.isdigit() else len(measures)
+            for measure in extra.findall("measure"):
+                number += 1
+                measure.set("number", str(number))
+                part.append(measure)
+    return ET.tostring(root, encoding="unicode")
 
 
 def run_audiveris(image_paths: list[Path], settings: Settings) -> OmrResult | None:
@@ -76,8 +126,10 @@ def run_audiveris(image_paths: list[Path], settings: Settings) -> OmrResult | No
             *[str(p) for p in image_paths],
         ]
         try:
+            # A page takes Audiveris 20-50s, so the allowance grows with the score.
             proc = subprocess.run(
-                cmd, capture_output=True, text=True, timeout=600, check=False
+                cmd, capture_output=True, text=True,
+                timeout=max(600, 120 * len(image_paths)), check=False,
             )
         except (OSError, subprocess.TimeoutExpired) as exc:
             # Misconfigured AUDIVERIS_CMD (missing/dir/not executable), launch
@@ -85,7 +137,7 @@ def run_audiveris(image_paths: list[Path], settings: Settings) -> OmrResult | No
             logger.warning("Audiveris launch failed (%s): %s", settings.audiveris_cmd, exc)
             return None
 
-        musicxml = _read_musicxml_from_output(out_dir)
+        musicxml = _read_musicxml_from_output(out_dir, image_paths)
         if not musicxml:
             return None
         confidence = _parse_audiveris_confidence(proc.stdout + proc.stderr)
@@ -215,6 +267,17 @@ def run_claude_vision(image_paths: list[Path], settings: Settings) -> OmrResult 
     return OmrResult(musicxml=musicxml, confidence=0.55, method=OmrMethod.CLAUDE_VISION)
 
 
+def _finalise(result: OmrResult) -> OmrResult:
+    """Repairs a staff-notation read needs before its parts are pulled apart."""
+    musicxml = normalise_closed_score(_expand_multi_measure_rests(result.musicxml))
+    # ElementTree drops the XML declaration whenever a repair rewrites the
+    # score, and the score viewer in the browser refuses a document without it.
+    if not musicxml.lstrip().startswith("<?xml"):
+        musicxml = '<?xml version="1.0" encoding="UTF-8"?>\n' + musicxml
+    result.musicxml = musicxml
+    return result
+
+
 def run_omr(image_paths: list[Path], settings: Settings) -> OmrResult:
     """Execute the OMR cascade and return the best available result."""
     pages = len(image_paths)
@@ -222,8 +285,7 @@ def run_omr(image_paths: list[Path], settings: Settings) -> OmrResult:
     if result and not _has_enough_notes(result, pages, settings):
         result = None
     if result and result.confidence >= settings.omr_confidence_threshold:
-        result.musicxml = _expand_multi_measure_rests(result.musicxml)
-        return result
+        return _finalise(result)
 
     # Audiveris can't read sol-fa at all, so an empty or unsure read may mean
     # the score isn't staff notation. Claude returns None for staff scores.
@@ -240,8 +302,7 @@ def run_omr(image_paths: list[Path], settings: Settings) -> OmrResult:
             result = fallback
 
     if result is not None:
-        result.musicxml = _expand_multi_measure_rests(result.musicxml)
-        return result
+        return _finalise(result)
 
     # Nothing configured -> deterministic sample so the pipeline still completes.
     return OmrResult(

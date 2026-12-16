@@ -5,7 +5,7 @@ ChoirParts turns an uploaded choral score (PDF/image) into per-voice (SATB) prac
 ## Project Structure & Module Organization
 
 - `backend/app/` — FastAPI app. `main.py` (HTTP endpoints), `models.py` (Pydantic schemas + `Stage`/`JobStatus`/`VoicePart` enums), `config.py` (env-driven `Settings`), `jobs.py` (job store), `queue.py` (dispatch), `celery_app.py` (Celery tasks), `storage.py` (storage layer).
-- `backend/app/pipeline/` — the staged pipeline orchestrated by `runner.py`: `preprocess.py` (PDF→images, deskew/denoise) → `omr.py` → `parts.py` (music21 voice split + MIDI) → `synth.py` (FluidSynth+ffmpeg→MP3). `sample.py` is a deterministic SATB fallback.
+- `backend/app/pipeline/` — the staged pipeline orchestrated by `runner.py`: `preprocess.py` (PDF→images, deskew/denoise, resize to the staff size Audiveris reads best) → `omr.py` (joins Audiveris's per-page exports; `closed_score.py` then rebuilds two-staff hymnal scores as two clean voices per staff) → `parts.py` (music21 voice split + MIDI) → `synth.py` (FluidSynth+ffmpeg→MP3). `sample.py` is a deterministic SATB fallback.
 - `frontend/src/` — `App.tsx` drives screen state from job status; `components/` are the screens; `hooks/useJobStatus.ts` polls; `api.ts` wraps endpoints; `types.ts` mirrors backend schemas.
 
 Two runtime modes are wired through `USE_CELERY`: in-process `ThreadPoolExecutor` + `InMemoryJobStore` for dev, or Celery worker + `RedisJobStore` for prod. `STORAGE_BACKEND` selects local-disk vs S3. The OMR engine is a cascade (Audiveris → Claude Vision → sample), falling back to the manual-correction UI when confidence is below `OMR_MANUAL_THRESHOLD`.
