@@ -32,6 +32,7 @@ Example::
 """
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -107,8 +108,15 @@ def _solfa_for_pitch(midi: int, tonic_pc: int, ref_doh_midi: int) -> str:
     return syllable
 
 
-def part_to_solfa(part, tonic_pc: int, ref_doh_midi: int) -> str:
-    """Render a single music21 part as a tonic sol-fa rhythm grid."""
+def part_to_solfa(
+    part, tonic_pc: int, ref_doh_midi: int, spans: list[float] | None = None
+) -> str:
+    """Render a single music21 part as a tonic sol-fa rhythm grid.
+
+    ``spans`` is the real length of each measure in quarter notes. Pickups,
+    final bars and bars split by a double barline are shorter than the time
+    signature, and are written with only the beats they have.
+    """
     from music21 import meter
 
     measures = list(part.getElementsByClass("Measure"))
@@ -123,28 +131,60 @@ def part_to_solfa(part, tonic_pc: int, ref_doh_midi: int) -> str:
     else:
         beats, beat_len = 4, 1.0
 
+    def token(el) -> str:
+        if el.isRest:
+            return "R"  # capital: lowercase "r" is Ray
+        if el.tie is not None and el.tie.type in ("stop", "continue"):
+            return "-"  # tied over from the note before
+        pitch = el.pitches[-1] if el.isChord else el.pitch
+        return _solfa_for_pitch(pitch.midi, tonic_pc, ref_doh_midi)
+
+    edge = 1e-6
     lines: list[str] = []
-    for measure in measures:
-        slots: list[str] = ["" for _ in range(beats)]
-        for el in measure.notesAndRests:
-            off = float(el.offset)
-            idx = int(off // beat_len)
-            if idx < 0 or idx >= beats:
-                continue
-            if el.isRest:
-                token = "R"  # capital: lowercase "r" is Ray
-            else:
-                pitch = el.pitches[-1] if el.isChord else el.pitch
-                token = _solfa_for_pitch(pitch.midi, tonic_pc, ref_doh_midi)
-            slots[idx] = f"{slots[idx]}.{token}" if slots[idx] else token
-            # Mark whole beats covered by a long note as holds.
-            span = max(1, int(round(float(el.quarterLength) / beat_len)))
-            for j in range(idx + 1, min(idx + span, beats)):
-                if not slots[j]:
-                    slots[j] = "-"
-        cells = [s if s else "-" for s in slots]
+    for number, measure in enumerate(measures):
+        events = [(float(el.offset), float(el.quarterLength), el) for el in measure.notesAndRests]
+        if spans is not None and number < len(spans):
+            span = spans[number]
+        else:
+            span = max((start + length for start, length, _ in events), default=0.0)
+        count = min(beats, max(1, math.ceil(span / beat_len - edge))) if span else beats
+        cells: list[str] = []
+        for beat in range(count):
+            at = beat * beat_len
+            inside = [(start, el) for start, _, el in events if at - edge <= start < at + beat_len - edge]
+            tokens: list[str] = []
+            if not inside or inside[0][0] > at + edge:
+                # Nothing starts on the beat: a note still sounding is held,
+                # anything else is silence.
+                held = any(
+                    not el.isRest and start < at - edge and start + length > at + edge
+                    for start, length, el in events
+                )
+                tokens.append("-" if held else "R")
+            tokens += [token(el) for _, el in inside]
+            cells.append(".".join(tokens))
         lines.append(" : ".join(cells))
     return " | ".join(lines) + (" |" if lines else "")
+
+
+def _doh(score):
+    """The pitch doh stands for: the major key of the printed key signature.
+
+    That is how sol-fa names a key whatever the mode ("Doh is D flat"), and it
+    is read straight off the page, unlike a key guessed from the notes, which
+    can land on the relative minor or respell D flat as C sharp. A key the
+    score itself declares minor keeps its own tonic as doh, matching how
+    ``key: A minor`` is read on the way in.
+    """
+    from music21 import key
+
+    signatures = score.recurse().getElementsByClass(key.KeySignature)
+    if not signatures:
+        return score.analyze("key").tonic
+    first = signatures[0]
+    if isinstance(first, key.Key) and first.mode == "minor":
+        return first.tonic
+    return first.asKey("major").tonic
 
 
 def score_to_solfa(musicxml: str) -> tuple[dict[VoicePart, str], str]:
@@ -164,15 +204,20 @@ def score_to_solfa(musicxml: str) -> tuple[dict[VoicePart, str], str]:
         return {}, "C"
 
     try:
-        analysed = score.analyze("key")
-        tonic_pc = analysed.tonic.pitchClass
-        key_name = analysed.tonic.name
+        tonic = _doh(score)
+        tonic_pc = tonic.pitchClass
+        key_name = tonic.name.replace("-", "b")  # music21 spells flats "D-"
         # Anchor the reference doh to octave 4 for consistent octave marks.
         ref_doh_midi = tonic_pc + 12 * (_REF_OCTAVE + 1)
     except Exception:
         tonic_pc = 0
         key_name = "C"
         ref_doh_midi = 12 * (_REF_OCTAVE + 1)
+
+    # Every voice shows the same beats for a bar, even where one of them has
+    # nothing written to its end.
+    rows = zip(*(part.getElementsByClass("Measure") for part in parts))
+    spans = [max(float(measure.highestTime) for measure in row) for row in rows]
 
     # Classify each part by printed name, then fill the rest top-to-bottom.
     def classify(name: str):
@@ -202,7 +247,7 @@ def score_to_solfa(musicxml: str) -> tuple[dict[VoicePart, str], str]:
             continue
         # Write men's parts an octave up, as sol-fa convention prints them.
         shift = _VOICE_OCTAVE_SHIFT.get(voice.value, 0)
-        out[voice] = part_to_solfa(part, tonic_pc, ref_doh_midi + 12 * shift)
+        out[voice] = part_to_solfa(part, tonic_pc, ref_doh_midi + 12 * shift, spans)
     return out, key_name
 
 
