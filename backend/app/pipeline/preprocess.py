@@ -51,8 +51,17 @@ def pdf_to_page_images(
 # OpenCV's default thread count, read once before anything has narrowed it.
 _CV_BASELINE_THREADS = cv2.getNumThreads()
 
-# OMR engines (Audiveris) need a staff interline of ~16px+ to detect systems.
-# Low-resolution uploads are upscaled so the longer side reaches this target.
+# Audiveris is tuned for 300 DPI scans, where the gap between two staff lines
+# (the interline) is 20-25px. A phone screenshot of a hymnal page can be a
+# quarter of that: Audiveris still finds the notes, but loses augmentation
+# dots, accidentals and whole bars. Pages are resized so the interline lands
+# on the target; ones already inside the range are left alone.
+_OMR_TARGET_INTERLINE = 25.0
+_OMR_INTERLINE_RANGE = (18.0, 32.0)
+# Audiveris refuses images above 20 megapixels.
+_OMR_MAX_PIXELS = 18_000_000
+# Pages with no staves to measure (tonic sol-fa, text) fall back to a minimum
+# size on the longer side.
 _OMR_TARGET_LONG_SIDE = 2200
 _OMR_MAX_SCALE = 3.0
 # Skews beyond this are treated as detection noise, not a genuine page tilt.
@@ -85,13 +94,65 @@ def _deskew(gray: np.ndarray) -> np.ndarray:
     )
 
 
-def _upscale_for_omr(gray: np.ndarray) -> np.ndarray:
-    """Enlarge small scans so OMR can resolve staff lines; never downscale."""
-    longer = max(gray.shape)
-    if longer >= _OMR_TARGET_LONG_SIDE:
+def staff_interline(gray: np.ndarray) -> float | None:
+    """Gap between adjacent staff lines in pixels, or None if the page has no staves.
+
+    Staff lines are the only long horizontal strokes that come in evenly
+    spaced groups of five, so that is what is looked for: keep the long
+    horizontal runs of ink, find the rows they sit on, and measure the spacing
+    wherever five consecutive rows are equidistant.
+    """
+    height, width = gray.shape
+    ink = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY_INV | cv2.THRESH_OTSU)[1]
+    run = cv2.getStructuringElement(cv2.MORPH_RECT, (max(15, width // 12), 1))
+    long_runs = cv2.morphologyEx(ink, cv2.MORPH_OPEN, run)
+    # Solid areas (the grey bars around a screenshot, shadows) are full of long
+    # runs too, but a staff line is only a few pixels thick.
+    thick = cv2.getStructuringElement(cv2.MORPH_RECT, (1, max(9, height // 100)))
+    lines = cv2.subtract(long_runs, cv2.morphologyEx(long_runs, cv2.MORPH_OPEN, thick))
+    rows = np.flatnonzero(lines.sum(axis=1) > 255 * 0.08 * width)
+    if rows.size == 0:
+        return None
+
+    # A line is a few rows thick, and a blurred scan leaves holes in it; reduce
+    # each band of neighbouring rows to its centre.
+    edges = np.flatnonzero(np.diff(rows) > 2)
+    first = rows[np.concatenate(([0], edges + 1))]
+    last = rows[np.concatenate((edges, [rows.size - 1]))]
+    centres = (first + last) / 2.0
+
+    gaps: list[float] = []
+    for i in range(len(centres) - 4):
+        spacing = np.diff(centres[i:i + 5])
+        gap = float(spacing.mean())
+        if spacing.max() - spacing.min() > max(1.5, 0.2 * gap):
+            continue
+        # Five lines only make a staff if they stand alone; ruled paper and
+        # table grids keep going at the same spacing.
+        before = centres[i] - centres[i - 1] if i > 0 else np.inf
+        after = centres[i + 5] - centres[i + 4] if i + 5 < len(centres) else np.inf
+        if min(before, after) >= 1.5 * gap:
+            gaps.append(gap)
+    return float(np.median(gaps)) if gaps else None
+
+
+def _scale_for_omr(gray: np.ndarray) -> np.ndarray:
+    """Resize a page to the staff size and pixel count Audiveris reads best."""
+    pixel_cap = (_OMR_MAX_PIXELS / gray.size) ** 0.5
+    interline = staff_interline(gray)
+    if interline is None:
+        factor = min(_OMR_MAX_SCALE, max(1.0, _OMR_TARGET_LONG_SIDE / max(gray.shape)))
+    elif _OMR_INTERLINE_RANGE[0] <= interline <= _OMR_INTERLINE_RANGE[1]:
+        factor = 1.0
+    else:
+        factor = _OMR_TARGET_INTERLINE / interline
+    factor = min(factor, pixel_cap)
+    if abs(factor - 1.0) < 0.02:
         return gray
-    factor = min(_OMR_MAX_SCALE, _OMR_TARGET_LONG_SIDE / longer)
-    return cv2.resize(gray, None, fx=factor, fy=factor, interpolation=cv2.INTER_CUBIC)
+    # Lanczos keeps thin stems and dots crisper than bicubic when enlarging;
+    # area averaging is the right filter for shrinking.
+    interpolation = cv2.INTER_LANCZOS4 if factor > 1 else cv2.INTER_AREA
+    return cv2.resize(gray, None, fx=factor, fy=factor, interpolation=interpolation)
 
 
 def estimate_noise(gray: np.ndarray) -> float:
@@ -136,7 +197,7 @@ def preprocess_page(src: Path, dest: Path, noise_threshold: float = 1.5) -> Path
     # grayscale staff lines intact, so we deliberately do NOT adaptive-threshold
     # here (aggressive binarization fragments thin staves and breaks detection).
     denoised = _denoise(deskewed, noise_threshold)
-    cleaned = _upscale_for_omr(denoised)
+    cleaned = _scale_for_omr(denoised)
     dest.parent.mkdir(parents=True, exist_ok=True)
     cv2.imwrite(str(dest), cleaned)
     return dest
