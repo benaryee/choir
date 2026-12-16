@@ -9,17 +9,20 @@ const COLOR_OPTIONS = { applyToStem: true, applyToBeams: true, applyToLedgerLine
 
 /**
  * Renders the extracted MusicXML with OpenSheetMusicDisplay and colours the
- * notes of the active voice part. ``voicePartIndex`` maps a voice onto the
- * part/staff index within the score (derived from the detected parts).
+ * notes of the active voice part. ``voicePartIndex`` maps a voice onto its
+ * index among the ``partCount`` detected parts: one per staff in an open
+ * score, two per staff (upper voice first) in a hymnal-style closed score.
  */
 export function ScoreView({
   musicXml,
   activeVoice,
   voicePartIndex,
+  partCount,
 }: {
   musicXml: string;
   activeVoice: Voice;
   voicePartIndex: Partial<Record<Voice, number>>;
+  partCount: number;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const osmdRef = useRef<OpenSheetMusicDisplay | null>(null);
@@ -41,7 +44,7 @@ export function ScoreView({
       .then(() => {
         loadedRef.current = true;
         osmd.render();
-        colorActive(osmd, activeVoice, voicePartIndex);
+        colorActive(osmd, activeVoice, voicePartIndex, partCount);
       })
       .catch(() => {
         /* invalid MusicXML - leave container empty */
@@ -62,7 +65,7 @@ export function ScoreView({
   useEffect(() => {
     const osmd = osmdRef.current;
     if (!osmd || !loadedRef.current) return;
-    colorActive(osmd, activeVoice, voicePartIndex);
+    colorActive(osmd, activeVoice, voicePartIndex, partCount);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeVoice]);
 
@@ -70,17 +73,17 @@ export function ScoreView({
 }
 
 function colorFor(
-  staffIndex: number,
+  partIndex: number,
   activeVoice: Voice,
   voicePartIndex: Partial<Record<Voice, number>>
 ): string {
   if (activeVoice === "full") {
     const entry = Object.entries(voicePartIndex).find(
-      ([, idx]) => idx === staffIndex
+      ([, idx]) => idx === partIndex
     );
     return entry ? VOICE_COLORS[entry[0] as Voice] : INACTIVE_COLOR;
   }
-  return voicePartIndex[activeVoice] === staffIndex
+  return voicePartIndex[activeVoice] === partIndex
     ? VOICE_COLORS[activeVoice]
     : INACTIVE_COLOR;
 }
@@ -88,16 +91,42 @@ function colorFor(
 function colorActive(
   osmd: OpenSheetMusicDisplay,
   activeVoice: Voice,
-  voicePartIndex: Partial<Record<Voice, number>>
+  voicePartIndex: Partial<Record<Voice, number>>,
+  partCount: number
 ) {
   const measureList = osmd.GraphicSheet?.MeasureList;
   if (!measureList) return;
+
+  // A closed score puts two singers on each staff, so twice as many parts are
+  // detected as there are staves. The upper singer is the staff's
+  // lowest-numbered voice.
+  const staffCount = measureList[0]?.length ?? 0;
+  const twoPerStaff = staffCount > 0 && partCount === 2 * staffCount;
+  const upperVoice: number[] = [];
+  if (twoPerStaff) {
+    for (const row of measureList) {
+      row.forEach((measure, staffIndex) => {
+        for (const entry of measure?.staffEntries ?? []) {
+          for (const gve of entry.graphicalVoiceEntries) {
+            const id = gve.parentVoiceEntry.ParentVoice.VoiceId;
+            upperVoice[staffIndex] = Math.min(upperVoice[staffIndex] ?? id, id);
+          }
+        }
+      });
+    }
+  }
+
   for (const row of measureList) {
     row.forEach((measure, staffIndex) => {
       if (!measure) return;
-      const color = colorFor(staffIndex, activeVoice, voicePartIndex);
       for (const entry of measure.staffEntries) {
         for (const gve of entry.graphicalVoiceEntries) {
+          const lower =
+            gve.parentVoiceEntry.ParentVoice.VoiceId !== upperVoice[staffIndex];
+          const partIndex = twoPerStaff
+            ? 2 * staffIndex + (lower ? 1 : 0)
+            : staffIndex;
+          const color = colorFor(partIndex, activeVoice, voicePartIndex);
           for (const note of gve.notes) {
             // Keep the model in sync too: setColor() only paints the already
             // -rendered SVG, so OSMD's autoResize (or any other future full

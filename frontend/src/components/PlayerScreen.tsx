@@ -92,6 +92,7 @@ export function PlayerScreen({ job, onReset }: { job: Job; onReset: () => void }
             musicXml={musicXml}
             activeVoice={active}
             voicePartIndex={voicePartIndex}
+            partCount={job.detected_parts.length}
           />
         ) : loadError ? (
           <p className="p-8 text-center text-red-500">{loadError}</p>
