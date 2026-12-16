@@ -55,6 +55,19 @@ RUN apt-get update \
     && { [ "${BIN}" = /opt/audiveris/bin/Audiveris ] || ln -sf "${BIN}" /opt/audiveris/bin/Audiveris; }
 
 # ---------------------------------------------------------------------------
+# OCR data for Audiveris
+# Without it Audiveris cannot tell lyrics from music: it reads stray letters as
+# dynamics ("p", "f", "mf"), which then change the playback volume, and the
+# words never reach the score. It needs the legacy-engine model from the main
+# tessdata repository; Debian's tesseract-ocr-eng package ships the LSTM-only
+# model, which Audiveris rejects.
+# ---------------------------------------------------------------------------
+ARG TESSDATA_URL=https://github.com/tesseract-ocr/tessdata/raw/4.1.0/eng.traineddata
+RUN mkdir -p /opt/tessdata \
+    && wget -q "${TESSDATA_URL}" -O /opt/tessdata/eng.traineddata
+ENV TESSDATA_PREFIX=/opt/tessdata
+
+# ---------------------------------------------------------------------------
 # Python application
 # ---------------------------------------------------------------------------
 WORKDIR /app
