@@ -1,11 +1,19 @@
 import { VOICES, VOICE_LABELS } from "../types";
 import type { Job, Voice } from "../types";
 
-function DownloadLink({ href, label }: { href: string; label: string }) {
+function DownloadLink({
+  href,
+  label,
+  filename,
+}: {
+  href: string;
+  label: string;
+  filename: string;
+}) {
   return (
     <a
       href={href}
-      download
+      download={filename}
       className="rounded-full border border-slate-300 bg-white px-3 py-1 text-xs font-medium text-slate-600 hover:border-indigo-400 hover:text-indigo-600"
     >
       ↓ {label}
@@ -19,7 +27,16 @@ function DownloadLink({ href, label }: { href: string; label: string }) {
  */
 export function Downloads({ job }: { job: Job }) {
   const { musicxml_url, solfa_combined_url, audio, solfa } = job.result;
+  const solfaPdf = job.result.solfa_pdf ?? {};
+  const solfaCombinedPdf = job.result.solfa_combined_pdf_url;
   const voices = VOICES.filter((v) => v !== "full") as Voice[];
+
+  // Saved files carry the song's name, so parts of different songs can be
+  // told apart on a phone. Sol-fa comes as a PDF sheet, which any phone
+  // opens; jobs from before the sheets existed fall back to plain text.
+  const song = job.filename.replace(/\.[^.]+$/, "").trim() || "score";
+  const solfaFile = (what: string, pdf: boolean) =>
+    `${song} - ${what} sol-fa.${pdf ? "pdf" : "txt"}`;
 
   const hasPerVoice = voices.some((v) => audio[v] || solfa[v]);
   if (!musicxml_url && !solfa_combined_url && !hasPerVoice) return null;
@@ -31,10 +48,18 @@ export function Downloads({ job }: { job: Job }) {
           Score
         </span>
         {musicxml_url && (
-          <DownloadLink href={musicxml_url} label="Stave (MusicXML)" />
+          <DownloadLink
+            href={musicxml_url}
+            label="Stave (MusicXML)"
+            filename={`${song}.musicxml`}
+          />
         )}
-        {solfa_combined_url && (
-          <DownloadLink href={solfa_combined_url} label="Tonic Sol-fa" />
+        {(solfaCombinedPdf || solfa_combined_url) && (
+          <DownloadLink
+            href={(solfaCombinedPdf || solfa_combined_url)!}
+            label="Tonic Sol-fa"
+            filename={solfaFile("all parts", Boolean(solfaCombinedPdf))}
+          />
         )}
       </div>
 
@@ -49,12 +74,14 @@ export function Downloads({ job }: { job: Job }) {
                 <DownloadLink
                   href={audio[voice]!}
                   label={`${VOICE_LABELS[voice]} MP3`}
+                  filename={`${song} - ${VOICE_LABELS[voice]}.mp3`}
                 />
               )}
-              {solfa[voice] && (
+              {(solfaPdf[voice] || solfa[voice]) && (
                 <DownloadLink
-                  href={solfa[voice]!}
+                  href={(solfaPdf[voice] || solfa[voice])!}
                   label={`${VOICE_LABELS[voice]} Sol-fa`}
+                  filename={solfaFile(VOICE_LABELS[voice], Boolean(solfaPdf[voice]))}
                 />
               )}
             </span>

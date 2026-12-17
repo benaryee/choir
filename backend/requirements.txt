@@ -12,5 +12,6 @@ opencv-python-headless==4.10.0.84
 numpy==2.1.1
 Pillow==10.4.0
 music21==9.1.0
+fpdf2==2.8.9
 anthropic>=1.8.0
 python-dotenv==1.0.1

@@ -66,6 +66,8 @@ class JobResult(BaseModel):
     audio: dict[str, str] = Field(default_factory=dict)  # voice -> mp3 url
     solfa: dict[str, str] = Field(default_factory=dict)  # voice -> solfa text url
     solfa_combined_url: Optional[str] = None  # whole-piece labelled sol-fa
+    solfa_pdf: dict[str, str] = Field(default_factory=dict)  # voice -> sol-fa sheet (PDF) url
+    solfa_combined_pdf_url: Optional[str] = None  # whole-piece sol-fa sheet (PDF)
 
 
 class Job(BaseModel):

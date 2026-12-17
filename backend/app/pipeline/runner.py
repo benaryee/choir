@@ -11,6 +11,7 @@ be resumed after the user confirms/fixes voice labels in the correction UI.
 """
 from __future__ import annotations
 
+import logging
 import traceback
 from pathlib import Path
 
@@ -22,7 +23,10 @@ from . import omr as omr_mod
 from . import solfa as solfa_mod
 from .parts import extract_parts
 from .preprocess import preprocess_upload
+from .solfa_pdf import write_solfa_pdf
 from .synth import synthesize
+
+logger = logging.getLogger(__name__)
 
 CONTENT_TYPES = {
     ".png": "image/png",
@@ -31,6 +35,7 @@ CONTENT_TYPES = {
     ".mid": "audio/midi",
     ".mp3": "audio/mpeg",
     ".solfa": "text/plain; charset=utf-8",
+    ".pdf": "application/pdf",
     ".txt": "text/plain; charset=utf-8",
 }
 
@@ -226,12 +231,16 @@ def _finish_extraction_and_audio(
         )
 
     # --- Tonic sol-fa generation --------------------------------------------
-    solfa_urls, solfa_combined_url = _generate_solfa(job_id, musicxml, out_dir)
+    solfa_urls, solfa_combined_url, sheet_urls, sheet_combined_url = _generate_solfa(
+        job_id, musicxml, out_dir
+    )
 
     def finalize(j: Job):
         j.result.audio = audio_urls
         j.result.solfa = solfa_urls
         j.result.solfa_combined_url = solfa_combined_url
+        j.result.solfa_pdf = sheet_urls
+        j.result.solfa_combined_pdf_url = sheet_combined_url
         j.detected_parts = extracted.detected
         j.stage = Stage.READY
         j.status = JobStatus.SUCCEEDED
@@ -241,15 +250,19 @@ def _finish_extraction_and_audio(
 
 def _generate_solfa(
     job_id: str, musicxml: str, out_dir: Path
-) -> tuple[dict[str, str], str | None]:
-    """Render per-voice + combined tonic sol-fa and store it. Best-effort."""
+) -> tuple[dict[str, str], str | None, dict[str, str], str | None]:
+    """Render per-voice + combined tonic sol-fa and store it. Best-effort.
+
+    Returns the text urls (per voice, combined) and the printable sheet urls
+    (per voice, combined).
+    """
     storage = get_storage()
     try:
         by_voice, key_name = solfa_mod.score_to_solfa(musicxml)
     except Exception:  # noqa: BLE001 - sol-fa is a nice-to-have, never fail the job
-        return {}, None
+        return {}, None, {}, None
     if not by_voice:
-        return {}, None
+        return {}, None, {}, None
 
     solfa_dir = out_dir / "solfa"
     solfa_dir.mkdir(parents=True, exist_ok=True)
@@ -269,7 +282,32 @@ def _generate_solfa(
     combined_url = storage.save_file(
         f"{job_id}/solfa/{combined_path.name}", combined_path, _ct(combined_path)
     )
-    return solfa_urls, combined_url
+
+    # The same music as sheets a phone can open. The text above stays: the
+    # sol-fa view on the page reads it.
+    job = get_job_store().get(job_id)
+    title = Path(job.filename).stem.strip() if job and job.filename else ""
+    sheet_urls: dict[str, str] = {}
+    sheet_combined_url: str | None = None
+    try:
+        for voice, text in by_voice.items():
+            path = solfa_dir / f"part_{voice.value}.pdf"
+            write_solfa_pdf(path, title or "Score", key_name, {"": text}, part=voice.value.capitalize())
+            sheet_urls[voice.value] = storage.save_file(
+                f"{job_id}/solfa/{path.name}", path, _ct(path)
+            )
+        sheet_path = solfa_dir / "score.pdf"
+        order = (VoicePart.SOPRANO, VoicePart.ALTO, VoicePart.TENOR, VoicePart.BASS)
+        write_solfa_pdf(
+            sheet_path, title or "Score", key_name,
+            {voice.value[0].upper(): by_voice[voice] for voice in order if voice in by_voice},
+        )
+        sheet_combined_url = storage.save_file(
+            f"{job_id}/solfa/{sheet_path.name}", sheet_path, _ct(sheet_path)
+        )
+    except Exception:  # noqa: BLE001 - the text downloads still work without the sheets
+        logger.exception("Could not write the sol-fa sheets for job %s", job_id)
+    return solfa_urls, combined_url, sheet_urls, sheet_combined_url
 
 
 def _apply_overrides(

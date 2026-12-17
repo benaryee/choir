@@ -68,6 +68,14 @@ RUN mkdir -p /opt/tessdata \
 ENV TESSDATA_PREFIX=/opt/tessdata
 
 # ---------------------------------------------------------------------------
+# Fonts for the sol-fa sheets (PDF). DejaVu has the Twi letters that song
+# titles use, which the fonts built into PDF lack.
+# ---------------------------------------------------------------------------
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/*
+
+# ---------------------------------------------------------------------------
 # Python application
 # ---------------------------------------------------------------------------
 WORKDIR /app

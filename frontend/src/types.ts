@@ -60,6 +60,9 @@ export interface JobResult {
   audio: Partial<Record<Voice, string>>;
   solfa: Partial<Record<Voice, string>>;
   solfa_combined_url: string | null;
+  // Printable sol-fa sheets (PDF); absent on jobs processed before they existed.
+  solfa_pdf?: Partial<Record<Voice, string>>;
+  solfa_combined_pdf_url?: string | null;
 }
 
 export interface Job {
