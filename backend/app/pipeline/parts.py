@@ -6,10 +6,13 @@ writes per-voice MusicXML + MIDI plus a merged full-SATB MIDI.
 from __future__ import annotations
 
 import copy
+import logging
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..models import DetectedPart, VoicePart
+
+logger = logging.getLogger(__name__)
 
 # Keyword hints used to map a part's printed name onto an SATB voice.
 _VOICE_KEYWORDS: dict[VoicePart, tuple[str, ...]] = {
@@ -217,9 +220,15 @@ def extract_parts(
 
         full_score.insert(0, part)
 
+        # The voice's own score is kept for reference and nothing later needs
+        # it. A part that cannot be written out (an engine can report a note
+        # of no length) must not cost the singer their practice tracks.
         xml_path = out_dir / f"{basename}_{voice.value}.musicxml"
-        part.write("musicxml", fp=str(xml_path))
-        result.musicxml_paths[voice] = xml_path
+        try:
+            part.write("musicxml", fp=str(xml_path))
+            result.musicxml_paths[voice] = xml_path
+        except Exception as exc:  # noqa: BLE001 - music21 raises several kinds here
+            logger.warning("Could not write the %s part as a score: %s", voice.value, exc)
 
         # Applied after the MusicXML write so the notated score keeps the
         # engraver's own part naming; only the MIDI playback timbre changes.

@@ -456,26 +456,60 @@ def _restyle(
     return note
 
 
+def _rest_piece(
+    remaining: Fraction, divisions: int
+) -> tuple[Fraction, tuple[str, int] | None, bool]:
+    """The next rest to write into a gap: its length, its spelling, and whether
+    it is a triplet.
+
+    A length is only usable if the score can count it, that is, if it comes to
+    a whole number of the score's divisions. A gap left by notes the engine
+    read as a tuplet is often a third of a beat, which no plain rest fills:
+    cutting it into plain rests anyway used to end in rests of no length at
+    all, and a score holding one of those cannot be written out again.
+    """
+    def countable(length: Fraction) -> bool:
+        return (length * divisions).denominator == 1
+
+    spelled = _spell(remaining)
+    if spelled and countable(remaining):
+        return remaining, spelled, False
+    for value, name in _NOTE_VALUES:
+        if value <= remaining and countable(value):
+            return value, (name, 0), False
+    for value, name in _NOTE_VALUES:
+        third = value * Fraction(2, 3)
+        if third <= remaining and countable(third):
+            return third, (name, 0), True
+    # Nothing a rest can show: one unnamed rest of exactly the missing length.
+    return remaining, None, False
+
+
 def _rests(length: Fraction, voice: int, staff: int | None, divisions: int) -> list[ET.Element]:
     """Rests filling ``length``, largest values first."""
     out: list[ET.Element] = []
     remaining = length
     while remaining > 0:
-        spelled = _spell(remaining)
-        piece = remaining
-        if spelled is None:
-            piece = next((v for v, _ in _NOTE_VALUES if v <= remaining), remaining)
-            spelled = _spell(piece)
+        piece, spelled, triplet = _rest_piece(remaining, divisions)
+        units = int(piece * divisions)
+        if units == 0:
+            # A sliver too short for the score to count: leave it unfilled.
+            break
         note = ET.Element("note")
         ET.SubElement(note, "rest")
-        ET.SubElement(note, "duration").text = str(int(piece * divisions))
+        ET.SubElement(note, "duration").text = str(units)
         ET.SubElement(note, "voice").text = str(voice)
         if spelled:
             ET.SubElement(note, "type").text = spelled[0]
             for _ in range(spelled[1]):
                 ET.SubElement(note, "dot")
+        if triplet:
+            ratio = ET.SubElement(note, "time-modification")
+            ET.SubElement(ratio, "actual-notes").text = "3"
+            ET.SubElement(ratio, "normal-notes").text = "2"
         if staff is not None:
             ET.SubElement(note, "staff").text = str(staff)
+        _order_children(note)
         out.append(note)
         remaining -= piece
     return out
