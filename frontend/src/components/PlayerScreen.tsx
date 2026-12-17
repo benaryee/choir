@@ -10,6 +10,17 @@ import type { Job, Voice } from "../types";
 
 type ViewMode = "stave" | "solfa";
 
+// What the score was read from, in a singer's words. The backend's method ids
+// name the engine that did the reading, which the choir has no use for, so
+// they are never shown as they are.
+const SOURCE_LABEL: Record<string, string> = {
+  audiveris: "staff notation",
+  claude_vision: "staff notation",
+  claude_solfa: "tonic sol-fa",
+  solfa: "tonic sol-fa",
+  sample: "sample song",
+};
+
 export function PlayerScreen({ job, onReset }: { job: Job; onReset: () => void }) {
   const [musicXml, setMusicXml] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -45,6 +56,7 @@ export function PlayerScreen({ job, onReset }: { job: Job; onReset: () => void }
   }, [audio]);
 
   const hasAudio = availableVoices.size > 0;
+  const source = job.omr_method ? SOURCE_LABEL[job.omr_method] : undefined;
 
   return (
     <div className="mx-auto max-w-5xl px-4">
@@ -52,8 +64,8 @@ export function PlayerScreen({ job, onReset }: { job: Job; onReset: () => void }
         <div>
           <h2 className="text-xl font-semibold text-slate-800">{job.filename}</h2>
           <p className="text-sm text-slate-500">
-            {job.page_count} page{job.page_count === 1 ? "" : "s"} ·{" "}
-            {job.omr_method ?? "omr"}
+            {job.page_count} page{job.page_count === 1 ? "" : "s"}
+            {source && ` · ${source}`}
           </p>
         </div>
         <div className="flex items-center gap-2">
