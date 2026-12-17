@@ -9,9 +9,10 @@ Two directions are supported:
 
 Notation conventions (Curwen movable-doh):
 
-* Syllables ``d r m f s l t`` (doh ray me fah soh lah te). Raised chromatics use
-  the ``-e`` series ``de re fe se le`` which, together with the naturals, cover
-  all twelve degrees uniquely so the mapping round-trips cleanly. Full English
+* Syllables ``d r m f s l t`` (doh ray me fah soh lah te). Chromatic notes are
+  written ``de re fe se`` (raised) and ``ta`` (flattened te), which together
+  with the naturals cover all twelve degrees uniquely so the mapping
+  round-trips cleanly; ``le`` and ``ma`` are read as well. Full English
   names (``doh``..``te``) and movable-doh solfege (``do re mi fa sol la ti`` and
   ``di ri fi si li``) are accepted on input.
 * Octave marks: ``'`` (apostrophe) raises a doh-octave, ``,`` (comma) lowers it,
@@ -42,11 +43,13 @@ from ..models import VoicePart
 SOLFA_SUFFIXES = {".sol", ".solfa", ".txt"}
 
 # Canonical Curwen syllables emitted by the generator, indexed by the number of
-# semitones above the tonic. Naturals + the raised ``-e`` series uniquely cover
-# all twelve chromatic degrees.
+# semitones above the tonic. The naturals, the raised ``-e`` series and ``ta``
+# uniquely cover all twelve chromatic degrees. The note a semitone under te is
+# written ``ta`` (flattened te), as choirs meet it far more often than a
+# raised lah.
 _DEGREE_TO_SOLFA = {
     0: "d", 1: "de", 2: "r", 3: "re", 4: "m", 5: "f",
-    6: "fe", 7: "s", 8: "se", 9: "l", 10: "le", 11: "t",
+    6: "fe", 7: "s", 8: "se", 9: "l", 10: "ta", 11: "t",
 }
 
 # Accepted input syllables -> semitone degree. Forgiving: Curwen, full English
