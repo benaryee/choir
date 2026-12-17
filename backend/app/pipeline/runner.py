@@ -17,14 +17,22 @@ from pathlib import Path
 
 from ..config import get_settings
 from ..jobs import get_job_store
-from ..models import Job, JobStatus, OmrMethod, Stage, VoicePart
+from ..models import (
+    Job,
+    JobStatus,
+    OmrMethod,
+    SoundTracks,
+    Stage,
+    Timeline,
+    VoicePart,
+)
 from ..storage import get_storage
 from . import omr as omr_mod
 from . import solfa as solfa_mod
 from .parts import extract_parts
 from .preprocess import preprocess_upload
 from .solfa_pdf import write_solfa_pdf
-from .synth import synthesize
+from .synth import SOUNDS, synthesize
 
 logger = logging.getLogger(__name__)
 
@@ -217,18 +225,35 @@ def _finish_extraction_and_audio(
         storage.save_file(f"{job_id}/parts/{path.name}", path, _ct(path))
 
     # --- Stage: audio synthesis ---------------------------------------------
-    _set(job_id, stage=Stage.GENERATING_AUDIO, progress=0.2)
-    mp3s = synthesize(
-        extracted.midi_paths,
-        out_dir / "audio",
-        settings,
-        progress_cb=lambda pct: _set(job_id, progress=pct),
-    )
-    audio_urls: dict[str, str] = {}
-    for voice, mp3 in mp3s.items():
-        audio_urls[voice.value] = storage.save_file(
-            f"{job_id}/audio/{mp3.name}", mp3, _ct(mp3)
+    _set(job_id, stage=Stage.GENERATING_AUDIO, progress=0.1)
+    sounds: dict[str, SoundTracks] = {}
+    for turn, sound in enumerate(SOUNDS):
+        # The sung tracks keep the paths they have always had; every other
+        # sound gets a folder of its own beside them.
+        folder = "audio" if sound == "voice" else f"audio/{sound}"
+        rendered = synthesize(
+            extracted.midi_paths,
+            out_dir / folder,
+            settings,
+            progress_cb=lambda pct, turn=turn: _set(
+                job_id, progress=0.1 + 0.9 * (turn + pct) / len(SOUNDS)
+            ),
+            sound=sound,
         )
+        tracks = SoundTracks()
+        for kept, mp3s in ((tracks.solo, rendered.solo), (tracks.practice, rendered.practice)):
+            for voice, mp3 in mp3s.items():
+                kept[voice.value] = storage.save_file(
+                    f"{job_id}/{folder}/{mp3.name}", mp3, _ct(mp3)
+                )
+        if tracks.solo:
+            sounds[sound] = tracks
+    audio_urls = dict(sounds["voice"].solo) if "voice" in sounds else {}
+    timeline = Timeline(
+        measures=extracted.measure_offsets,
+        tempo=extracted.tempo_map,
+        length=extracted.length,
+    )
 
     # --- Tonic sol-fa generation --------------------------------------------
     solfa_urls, solfa_combined_url, sheet_urls, sheet_combined_url = _generate_solfa(
@@ -237,6 +262,8 @@ def _finish_extraction_and_audio(
 
     def finalize(j: Job):
         j.result.audio = audio_urls
+        j.result.sounds = sounds
+        j.result.timeline = timeline
         j.result.solfa = solfa_urls
         j.result.solfa_combined_url = solfa_combined_url
         j.result.solfa_pdf = sheet_urls
@@ -316,12 +343,12 @@ def _apply_overrides(
     """Re-extract parts honouring user-confirmed ``part_id -> voice`` mapping."""
     from music21 import converter, midi
 
-    from .parts import ExtractedParts, _apply_choral_timbre, share_tempo
+    from .parts import ExtractedParts, _apply_choral_timbre, set_timing
 
     score = converter.parseData(musicxml, format="musicxml")
     parts = list(score.parts) if hasattr(score, "parts") else []
     result = ExtractedParts()
-    share_tempo(score, parts)
+    set_timing(score, parts, result)
 
     from music21 import stream
 

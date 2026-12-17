@@ -46,6 +46,9 @@ class Settings(BaseSettings):
 
     # Audio synthesis
     soundfont_path: str = ""
+    # A soundfont to take the piano from, when it has a better one than the
+    # main soundfont. Left empty, the piano comes from the main soundfont too.
+    piano_soundfont_path: str = ""
     fluidsynth_cmd: str = "fluidsynth"
     ffmpeg_cmd: str = "ffmpeg"
     # GM program used for choral parts when the score declares no instrument.
@@ -55,7 +58,7 @@ class Settings(BaseSettings):
     # FluidSynth's default gain (0.2) renders very quietly; 0.6 gives headroom
     # for the four-voice mix without driving the soundfont into clipping.
     fluidsynth_gain: float = 0.6
-    # EBU R128 integrated loudness target. Every track is normalised to this so
+    # EBU R128 integrated loudness target. Every track is brought to this so
     # part and full-mix tracks sit at the same level in the player.
     loudness_target_lufs: float = -16.0
     normalize_audio: bool = True

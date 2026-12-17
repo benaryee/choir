@@ -83,6 +83,17 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
+# ---------------------------------------------------------------------------
+# Piano sound
+# The soundfont MuseScore plays with by default (MIT licensed). Its grand piano
+# is what the piano practice tracks are rendered from; the sung tracks stay on
+# FluidR3_GM. It sits after the Python packages so adding it did not rebuild
+# them.
+# ---------------------------------------------------------------------------
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends musescore-general-soundfont-small \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY app/ ./app/
 
 # ---------------------------------------------------------------------------
@@ -92,6 +103,7 @@ ENV DATA_DIR=/data \
     PUBLIC_BASE_URL=http://localhost \
     AUDIVERIS_CMD=/opt/audiveris/bin/Audiveris \
     SOUNDFONT_PATH=/usr/share/sounds/sf2/FluidR3_GM.sf2 \
+    PIANO_SOUNDFONT_PATH=/usr/share/sounds/sf3/MuseScore_General_Lite.sf3 \
     FLUIDSYNTH_CMD=fluidsynth \
     FFMPEG_CMD=ffmpeg \
     OMR_CONFIDENCE_THRESHOLD=0.5 \

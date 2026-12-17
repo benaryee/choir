@@ -61,9 +61,31 @@ class DetectedPart(BaseModel):
     confidence: float = 0.0
 
 
+class SoundTracks(BaseModel):
+    """The piece rendered in one sound, as voice -> mp3 url."""
+
+    # A voice on its own; "full" is the whole choir.
+    solo: dict[str, str] = Field(default_factory=dict)
+    # A voice in front of the others: what the player plays for that part.
+    practice: dict[str, str] = Field(default_factory=dict)
+
+
+class Timeline(BaseModel):
+    """Where the music is at a given moment, so the player can follow the score.
+
+    Positions are in quarter notes from the start of the piece.
+    """
+
+    measures: list[float] = Field(default_factory=list)  # where each bar starts
+    tempo: list[tuple[float, float]] = Field(default_factory=list)  # (position, bpm)
+    length: float = 0.0  # where the last bar ends
+
+
 class JobResult(BaseModel):
     musicxml_url: Optional[str] = None
-    audio: dict[str, str] = Field(default_factory=dict)  # voice -> mp3 url
+    audio: dict[str, str] = Field(default_factory=dict)  # voice -> mp3 url (sung)
+    sounds: dict[str, SoundTracks] = Field(default_factory=dict)  # "voice" | "piano"
+    timeline: Optional[Timeline] = None
     solfa: dict[str, str] = Field(default_factory=dict)  # voice -> solfa text url
     solfa_combined_url: Optional[str] = None  # whole-piece labelled sol-fa
     solfa_pdf: dict[str, str] = Field(default_factory=dict)  # voice -> sol-fa sheet (PDF) url

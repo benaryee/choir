@@ -24,11 +24,24 @@ _VOICE_KEYWORDS: dict[VoicePart, tuple[str, ...]] = {
 _VOICE_TOP_TO_BOTTOM = [VoicePart.SOPRANO, VoicePart.ALTO, VoicePart.TENOR, VoicePart.BASS]
 
 
+# The tempo MIDI plays at when a score sets none.
+DEFAULT_BPM = 120.0
+
+
 @dataclass
 class ExtractedParts:
     musicxml_paths: dict[VoicePart, Path] = field(default_factory=dict)
     midi_paths: dict[VoicePart, Path] = field(default_factory=dict)
     detected: list[DetectedPart] = field(default_factory=list)
+    # What the player needs to work out which note is sounding at a given
+    # time, in quarter notes from the start of the piece: the tempo as
+    # (position, quarter notes per minute), where each bar starts, and where
+    # the last one ends.
+    tempo_map: list[tuple[float, float]] = field(
+        default_factory=lambda: [(0.0, DEFAULT_BPM)]
+    )
+    measure_offsets: list[float] = field(default_factory=list)
+    length: float = 0.0
 
 
 def _apply_choral_timbre(part, program: int) -> None:
@@ -54,8 +67,8 @@ def _apply_choral_timbre(part, program: int) -> None:
     part.insert(0, voice)
 
 
-def share_tempo(score, parts: list) -> None:
-    """Give every voice the score's tempo marks.
+def share_tempo(score, parts: list) -> list[tuple[float, float]]:
+    """Give every voice the score's tempo marks, and return them as a tempo map.
 
     A tempo is set once for the whole choir, and MusicXML files it under the
     top part only. Each voice is rendered to its own audio track, so a voice
@@ -68,7 +81,7 @@ def share_tempo(score, parts: list) -> None:
     for mark in score.recurse().getElementsByClass(tempo.MetronomeMark):
         marks.setdefault(float(mark.getOffsetInHierarchy(score)), mark)
     if not marks:
-        return
+        return [(0.0, DEFAULT_BPM)]
     for part in parts:
         for own in list(part.recurse().getElementsByClass(tempo.MetronomeMark)):
             own.activeSite.remove(own)
@@ -81,6 +94,25 @@ def share_tempo(score, parts: list) -> None:
                 part.insert(offset, copy.deepcopy(mark))
             else:
                 home.insert(offset - float(home.offset), copy.deepcopy(mark))
+
+    tempo_map = [
+        (offset, float(mark.getQuarterBPM() or DEFAULT_BPM))
+        for offset, mark in sorted(marks.items())
+    ]
+    if tempo_map[0][0] > 0:
+        tempo_map.insert(0, (0.0, DEFAULT_BPM))
+    return tempo_map
+
+
+def set_timing(score, parts: list, result: ExtractedParts) -> None:
+    """Share the tempo between the voices and note where each bar falls."""
+    result.tempo_map = share_tempo(score, parts)
+    staves = list(score.parts) if hasattr(score, "parts") else []
+    if staves:
+        result.measure_offsets = [
+            float(m.offset) for m in staves[0].getElementsByClass("Measure")
+        ]
+    result.length = float(score.highestTime)
 
 
 def _classify_by_name(name: str) -> VoicePart | None:
@@ -144,7 +176,7 @@ def extract_parts(
     result = ExtractedParts()
     if not parts:
         return result
-    share_tempo(score, parts)
+    set_timing(score, parts, result)
 
     # First pass: name-based classification.
     assignments: dict[int, VoicePart] = {}
