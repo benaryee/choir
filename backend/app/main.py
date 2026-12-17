@@ -8,12 +8,14 @@ Endpoints:
 """
 from __future__ import annotations
 
+import mimetypes
 import uuid
 from pathlib import Path
+from typing import Iterator
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 
 from .config import get_settings
 from .jobs import get_job_store
@@ -130,12 +132,70 @@ def submit_corrections(job_id: str, body: CorrectionRequest) -> Job:
     return updated or job
 
 
+def _requested_range(header: str, size: int) -> tuple[int, int] | None:
+    """The first and last byte a ``Range`` header asks for, or None to send all.
+
+    Only a single ``bytes=first-last`` range is honoured, which is all a media
+    player sends. Raises 416 when the range starts beyond the end of the file.
+    """
+    unit, _, spec = header.partition("=")
+    if unit.strip().lower() != "bytes" or "," in spec:
+        return None
+    first, dash, last = spec.strip().partition("-")
+    try:
+        if not dash:
+            return None
+        if first == "":
+            # "-500" means the last 500 bytes.
+            start, end = max(0, size - int(last)), size - 1
+        else:
+            start, end = int(first), min(int(last), size - 1) if last else size - 1
+    except ValueError:
+        return None
+    if start >= size or end < start:
+        raise HTTPException(
+            status_code=416,
+            detail="Requested range not satisfiable",
+            headers={"Content-Range": f"bytes */{size}"},
+        )
+    return start, end
+
+
+def _read_range(path: Path, start: int, length: int) -> Iterator[bytes]:
+    with path.open("rb") as handle:
+        handle.seek(start)
+        while length > 0:
+            chunk = handle.read(min(64 * 1024, length))
+            if not chunk:
+                break
+            length -= len(chunk)
+            yield chunk
+
+
 @app.get("/files/{key:path}")
-def serve_file(key: str) -> FileResponse:
+def serve_file(key: str, request: Request) -> Response:
     storage = get_storage()
     if not isinstance(storage, LocalStorage):
         raise HTTPException(status_code=404, detail="File serving disabled for S3 backend")
-    path = storage.local_path(key)
-    if not path.exists() or not path.is_file():
+    path = storage.local_path(key).resolve()
+    if not path.is_relative_to(storage.root.resolve()) or not path.is_file():
         raise HTTPException(status_code=404, detail="File not found")
-    return FileResponse(path)
+
+    # Audio players ask for a file a piece at a time: it is how they jump to
+    # another point in a track, and Safari will not play a file at all from a
+    # server that cannot answer such a request.
+    size = path.stat().st_size
+    wanted = _requested_range(request.headers.get("range", ""), size)
+    if wanted is None:
+        return FileResponse(path, headers={"Accept-Ranges": "bytes"})
+    start, end = wanted
+    return StreamingResponse(
+        _read_range(path, start, end - start + 1),
+        status_code=206,
+        media_type=mimetypes.guess_type(path.name)[0] or "application/octet-stream",
+        headers={
+            "Accept-Ranges": "bytes",
+            "Content-Range": f"bytes {start}-{end}/{size}",
+            "Content-Length": str(end - start + 1),
+        },
+    )
