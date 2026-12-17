@@ -5,6 +5,7 @@ writes per-voice MusicXML + MIDI plus a merged full-SATB MIDI.
 """
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -51,6 +52,35 @@ def _apply_choral_timbre(part, program: int) -> None:
     voice.midiProgram = program
     voice.instrumentName = "Voice"
     part.insert(0, voice)
+
+
+def share_tempo(score, parts: list) -> None:
+    """Give every voice the score's tempo marks.
+
+    A tempo is set once for the whole choir, and MusicXML files it under the
+    top part only. Each voice is rendered to its own audio track, so a voice
+    without its own copy falls back to MIDI's default 120 bpm and runs away
+    from the one that has it.
+    """
+    from music21 import tempo
+
+    marks: dict[float, tempo.MetronomeMark] = {}
+    for mark in score.recurse().getElementsByClass(tempo.MetronomeMark):
+        marks.setdefault(float(mark.getOffsetInHierarchy(score)), mark)
+    if not marks:
+        return
+    for part in parts:
+        for own in list(part.recurse().getElementsByClass(tempo.MetronomeMark)):
+            own.activeSite.remove(own)
+        measures = list(part.getElementsByClass("Measure"))
+        for offset, mark in sorted(marks.items()):
+            home = next(
+                (m for m in reversed(measures) if float(m.offset) <= offset), None
+            )
+            if home is None:
+                part.insert(offset, copy.deepcopy(mark))
+            else:
+                home.insert(offset - float(home.offset), copy.deepcopy(mark))
 
 
 def _classify_by_name(name: str) -> VoicePart | None:
@@ -114,6 +144,7 @@ def extract_parts(
     result = ExtractedParts()
     if not parts:
         return result
+    share_tempo(score, parts)
 
     # First pass: name-based classification.
     assignments: dict[int, VoicePart] = {}

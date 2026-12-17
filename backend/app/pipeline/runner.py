@@ -278,11 +278,12 @@ def _apply_overrides(
     """Re-extract parts honouring user-confirmed ``part_id -> voice`` mapping."""
     from music21 import converter, midi
 
-    from .parts import ExtractedParts, _apply_choral_timbre
+    from .parts import ExtractedParts, _apply_choral_timbre, share_tempo
 
     score = converter.parseData(musicxml, format="musicxml")
     parts = list(score.parts) if hasattr(score, "parts") else []
     result = ExtractedParts()
+    share_tempo(score, parts)
 
     from music21 import stream
 
