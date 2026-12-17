@@ -55,9 +55,37 @@ export interface DetectedPart {
   confidence: number;
 }
 
+// What the parts are played on.
+export type Sound = "piano" | "voice";
+
+export const SOUNDS: Sound[] = ["piano", "voice"];
+
+export const SOUND_LABELS: Record<Sound, string> = {
+  piano: "Piano",
+  voice: "Voices",
+};
+
+// A piece rendered in one sound.
+export interface SoundTracks {
+  // A voice on its own; "full" is the whole choir.
+  solo: Partial<Record<Voice, string>>;
+  // A voice in front of the others: what plays when that part is chosen.
+  practice: Partial<Record<Voice, string>>;
+}
+
+// Where the music is at a given moment, in quarter notes from the start.
+export interface Timeline {
+  measures: number[]; // where each bar starts
+  tempo: [number, number][]; // [position, quarter notes per minute]
+  length: number; // where the last bar ends
+}
+
 export interface JobResult {
   musicxml_url: string | null;
   audio: Partial<Record<Voice, string>>;
+  // Absent on jobs processed before the piano sound and the marker existed.
+  sounds?: Partial<Record<Sound, SoundTracks>>;
+  timeline?: Timeline | null;
   solfa: Partial<Record<Voice, string>>;
   solfa_combined_url: string | null;
   // Printable sol-fa sheets (PDF); absent on jobs processed before they existed.

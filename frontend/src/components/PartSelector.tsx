@@ -11,7 +11,7 @@ export function PartSelector({
   onSelect: (voice: Voice) => void;
 }) {
   return (
-    <div className="flex flex-wrap justify-center gap-3">
+    <div className="flex flex-wrap justify-center gap-1.5 sm:gap-3">
       {VOICES.map((voice) => {
         const enabled = voice === "full" || available.has(voice);
         const selected = active === voice;
@@ -20,9 +20,12 @@ export function PartSelector({
             key={voice}
             disabled={!enabled}
             onClick={() => onSelect(voice)}
+            aria-pressed={selected}
             className={[
-              "min-w-[5.5rem] rounded-full px-5 py-2 text-sm font-semibold shadow-sm transition-all",
-              selected ? "scale-105 text-white shadow-md" : "text-slate-600",
+              // Small enough on a phone for all five to share one line.
+              "rounded-full px-2.5 py-1.5 text-xs font-semibold shadow-sm transition-all",
+              "sm:min-w-[5.5rem] sm:px-5 sm:py-2 sm:text-sm",
+              selected ? "text-white shadow-md sm:scale-105" : "text-slate-600",
               enabled ? "cursor-pointer" : "cursor-not-allowed opacity-40",
             ].join(" ")}
             style={{
@@ -30,7 +33,13 @@ export function PartSelector({
               border: `2px solid ${VOICE_COLORS[voice]}`,
             }}
           >
-            {VOICE_LABELS[voice]}
+            {voice === "full" ? (
+              <>
+                Full<span className="hidden sm:inline"> Choir</span>
+              </>
+            ) : (
+              VOICE_LABELS[voice]
+            )}
           </button>
         );
       })}

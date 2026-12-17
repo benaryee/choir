@@ -1,5 +1,5 @@
-import { VOICES, VOICE_LABELS } from "../types";
-import type { Job, Voice } from "../types";
+import { SOUND_LABELS, VOICES, VOICE_LABELS } from "../types";
+import type { Job, Sound, Voice } from "../types";
 
 function DownloadLink({
   href,
@@ -23,10 +23,15 @@ function DownloadLink({
 
 /**
  * Download links for everything the pipeline produced: the stave (MusicXML),
- * the whole-piece tonic sol-fa, and per-voice audio + sol-fa.
+ * the whole-piece tonic sol-fa, and per-voice audio + sol-fa. The audio comes
+ * in the sound the player is set to.
  */
-export function Downloads({ job }: { job: Job }) {
-  const { musicxml_url, solfa_combined_url, audio, solfa } = job.result;
+export function Downloads({ job, sound }: { job: Job; sound: Sound }) {
+  const { musicxml_url, solfa_combined_url, solfa } = job.result;
+  const inSound = job.result.sounds?.[sound]?.solo;
+  const audio = inSound ?? job.result.audio;
+  // The sung tracks keep the plain name they have always been saved under.
+  const soundTag = inSound && sound !== "voice" ? ` (${SOUND_LABELS[sound].toLowerCase()})` : "";
   const solfaPdf = job.result.solfa_pdf ?? {};
   const solfaCombinedPdf = job.result.solfa_combined_pdf_url;
   const voices = VOICES.filter((v) => v !== "full") as Voice[];
@@ -74,7 +79,7 @@ export function Downloads({ job }: { job: Job }) {
                 <DownloadLink
                   href={audio[voice]!}
                   label={`${VOICE_LABELS[voice]} MP3`}
-                  filename={`${song} - ${VOICE_LABELS[voice]}.mp3`}
+                  filename={`${song} - ${VOICE_LABELS[voice]}${soundTag}.mp3`}
                 />
               )}
               {(solfaPdf[voice] || solfa[voice]) && (

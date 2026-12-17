@@ -28,7 +28,7 @@ export default function App() {
         )}
 
         {jobId && job && job.status === "succeeded" && (
-          <PlayerScreen job={job} onReset={reset} />
+          <PlayerScreen key={job.id} job={job} onReset={reset} />
         )}
 
         {jobId &&
