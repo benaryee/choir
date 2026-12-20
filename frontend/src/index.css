@@ -155,29 +155,3 @@ h3 {
     @apply rounded-xl border border-slate-200 bg-white;
   }
 }
-
-/* The four voices coming in one after another, once, when the mark first shows. */
-@keyframes voice-enters {
-  from {
-    stroke-dashoffset: 1;
-  }
-  to {
-    stroke-dashoffset: 0;
-  }
-}
-
-.voices-enter line {
-  stroke-dasharray: 1;
-  stroke-dashoffset: 1;
-  animation: voice-enters 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) forwards;
-}
-.voices-enter line:nth-child(2) { animation-delay: 0.25s; }
-.voices-enter line:nth-child(3) { animation-delay: 0.5s; }
-.voices-enter line:nth-child(4) { animation-delay: 0.75s; }
-
-@media (prefers-reduced-motion: reduce) {
-  .voices-enter line {
-    animation: none;
-    stroke-dashoffset: 0;
-  }
-}

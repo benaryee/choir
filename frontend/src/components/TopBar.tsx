@@ -1,5 +1,4 @@
 import { navigate } from "../lib/router";
-import { Mark } from "./Mark";
 import { useTheme } from "../lib/theme";
 import type { Theme } from "../lib/theme";
 import type { User } from "../types";
@@ -39,7 +38,7 @@ function go(to: string) {
   };
 }
 
-/** The bar across the top of every page: the choir's name, and the signed-in person's links. */
+/** The bar across the top of every signed-in page: the app's name and the person's links. */
 export function TopBar({
   user,
   path,
@@ -66,22 +65,19 @@ export function TopBar({
     );
   };
 
-  // Modern: the mark and the choir's name on the page itself, the links on
+  // Modern: the app's name on the page itself, the links on
   // one line with them, and the account as a round badge. Signing out is on
   // the account page.
   if (theme === "modern") {
     return (
       <header className={look.bar}>
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3">
-          <a href="/" onClick={go("/")} className="flex min-w-0 items-center gap-2.5 rounded-lg">
-            <Mark className="h-6 w-8 shrink-0" />
-            <h1 className={`text-[15px] leading-[1.15] sm:text-lg ${look.name}`}>
-              Dominion Classical Choir
-            </h1>
+          <a href="/" onClick={go("/")} className="rounded-lg">
+            <h1 className={`text-lg leading-tight ${look.name}`}>Practise App</h1>
           </a>
           {user && (
             <nav className="flex shrink-0 items-center gap-1">
-              {/* On a phone the choir's name already leads to the songs. */}
+              {/* On a phone the app's name already leads to the songs. */}
               {link("/", "My songs", "hidden sm:block")}
               {user.is_admin && link("/admin", "Admin")}
               <a
@@ -108,11 +104,8 @@ export function TopBar({
   return (
     <header className={look.bar}>
       <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">
-        <a href="/" onClick={go("/")} className="flex items-center gap-2">
-          <span className="text-2xl">🎵</span>
-          <h1 className={`text-lg font-bold leading-tight ${look.name}`}>
-            Dominion Classical Choir Practice App
-          </h1>
+        <a href="/" onClick={go("/")}>
+          <h1 className={`text-lg font-bold leading-tight ${look.name}`}>Practise App</h1>
         </a>
         {user && (
           <nav className={`flex flex-wrap items-center gap-1 ${theme === "royal" ? "w-full" : ""}`}>

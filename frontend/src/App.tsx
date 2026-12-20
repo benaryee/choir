@@ -43,6 +43,8 @@ export default function App() {
     navigate("/");
   };
 
+  if (me === null) return <AuthScreen onSignedIn={refresh} />;
+
   return (
     <div className="min-h-screen">
       <TopBar user={me?.user ?? null} path={path} onSignOut={leave} />
@@ -50,8 +52,6 @@ export default function App() {
       <main className="py-8 sm:py-12">
         {me === undefined ? (
           <p className="text-center text-slate-500">Loading…</p>
-        ) : me === null ? (
-          <AuthScreen onSignedIn={refresh} />
         ) : (
           <Page path={path} me={me} refresh={refresh} onSignOut={leave} />
         )}
