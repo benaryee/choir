@@ -35,6 +35,10 @@ class Settings(BaseSettings):
     # threshold below that so we don't fall through to the weaker Claude reading.
     omr_confidence_threshold: float = 0.5
     omr_manual_threshold: float = 0.4
+    # Pages are read side by side, each by an engine of its own. This is how
+    # many engines may run at once on the whole machine, whatever the number
+    # of uploads in hand: each wants a core or two and up to 1.5 GB.
+    omr_parallel_pages: int = 4
 
     # OMR: Claude, for sol-fa scores and as the fallback for staff notation
     anthropic_api_key: str = ""

@@ -56,8 +56,12 @@ _CV_BASELINE_THREADS = cv2.getNumThreads()
 # quarter of that: Audiveris still finds the notes, but loses augmentation
 # dots, accidentals and whole bars. Pages are resized so the interline lands
 # on the target; ones already inside the range are left alone.
+# The range starts where enlarging stops paying: a 300 DPI vocal score with an
+# organ part has a 15px interline, and read at that size it came out as good as
+# enlarged to 22px (fewer false ties, as many bars of the right length) in two
+# thirds of the time. Enlarging more than doubles the pixels to be read.
 _OMR_TARGET_INTERLINE = 25.0
-_OMR_INTERLINE_RANGE = (18.0, 32.0)
+_OMR_INTERLINE_RANGE = (14.5, 32.0)
 # Audiveris refuses images above 20 megapixels.
 _OMR_MAX_PIXELS = 18_000_000
 # Pages with no staves to measure (tonic sol-fa, text) fall back to a minimum

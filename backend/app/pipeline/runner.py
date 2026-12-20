@@ -103,7 +103,11 @@ def run_pipeline(job_id: str) -> None:
 
         # --- Stage: OMR -> MusicXML ------------------------------------------
         _set(job_id, stage=Stage.READING_SCORE, progress=0.2)
-        omr_result = omr_mod.run_omr(pages, settings)
+        omr_result = omr_mod.run_omr(
+            pages,
+            settings,
+            progress_cb=lambda read: _set(job_id, progress=0.2 + 0.8 * read),
+        )
 
         out_dir = _job_output_dir(job_id)
         score_path = out_dir / "score.musicxml"

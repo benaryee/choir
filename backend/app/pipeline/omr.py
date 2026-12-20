@@ -19,10 +19,14 @@ import logging
 import re
 import subprocess
 import tempfile
+import time
 import xml.etree.ElementTree as ET
 import zipfile
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable
 
 from ..config import Settings
 from ..models import OmrMethod
@@ -67,10 +71,7 @@ def _read_musicxml_from_output(out_dir: Path, image_paths: list[Path]) -> str | 
     split further into ``.mvt1``, ``.mvt2`` ... when a page holds more than one
     piece), so a three-page score arrives as three scores to be joined.
     """
-    exported = sorted(
-        path for path in out_dir.glob("**/*")
-        if path.suffix in (".mxl", ".musicxml", ".xml")
-    )
+    exported = _exported(out_dir)
     by_page = [
         path for image in image_paths
         for path in exported if path.name.startswith(image.stem + ".")
@@ -110,38 +111,125 @@ def _join_scores(scores: list[str]) -> str:
     return ET.tostring(root, encoding="unicode")
 
 
-def run_audiveris(image_paths: list[Path], settings: Settings) -> OmrResult | None:
-    """Invoke the Audiveris CLI in batch mode to export MusicXML."""
+def _exported(out_dir: Path) -> list[Path]:
+    return sorted(
+        path for path in out_dir.glob("**/*")
+        if path.suffix in (".mxl", ".musicxml", ".xml")
+    )
+
+
+# A page is a minute or two of work, even with the machine busy.
+_PAGE_TIMEOUT = 600
+
+
+@contextmanager
+def _engine_slot(slots: int):
+    """Wait for one of the machine's ``slots`` places to run the engine in.
+
+    Uploads are handled by separate worker processes, and each engine takes a
+    core or two and up to a gigabyte, so the limit has to hold across all of
+    them. A place is a lock file, kept for as long as the engine runs.
+    """
+    import fcntl
+
+    folder = Path(tempfile.gettempdir()) / "choirparts-engine-slots"
+    folder.mkdir(exist_ok=True)
+    while True:
+        for number in range(max(1, slots)):
+            handle = open(folder / f"{number}.lock", "w")
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                handle.close()
+                continue
+            try:
+                yield
+            finally:
+                handle.close()  # closing the file gives the place back
+            return
+        time.sleep(0.5)
+
+
+def _read_page(image: Path, out_dir: Path, settings: Settings) -> str:
+    """Run Audiveris on one page, exporting into ``out_dir``; returns its log."""
+    # Audiveris 5.3 CLI: options first, then "--" separator, then inputs.
+    cmd = [
+        settings.audiveris_cmd,
+        "-batch",
+        "-export",
+        "-output", str(out_dir),
+        "--",
+        str(image),
+    ]
+    log_text = ""
+    for _ in range(2):
+        with _engine_slot(settings.omr_parallel_pages):
+            try:
+                proc = subprocess.run(
+                    cmd, capture_output=True, text=True,
+                    timeout=_PAGE_TIMEOUT, check=False,
+                )
+            except subprocess.TimeoutExpired:
+                logger.warning("Audiveris did not finish %s in %ds", image.name, _PAGE_TIMEOUT)
+                break
+        log_text += proc.stdout + proc.stderr
+        if proc.returncode >= 0:
+            break
+        # Stopped from outside, which is what a machine out of memory does to
+        # it. The page is worth one more try before the song goes on without it.
+        logger.warning(
+            "Audiveris was stopped on %s (signal %d)", image.name, -proc.returncode
+        )
+    return log_text
+
+
+def run_audiveris(
+    image_paths: list[Path],
+    settings: Settings,
+    progress_cb: Callable[[float], None] | None = None,
+) -> OmrResult | None:
+    """Read every page with Audiveris and join the exports into one score.
+
+    Each page gets an engine of its own, a few at a time. A single engine
+    working through a whole score reads about a page a minute, one after the
+    other, and keeps what it has read in memory as it goes: a nine-page score
+    took eleven minutes.
+    """
     if not settings.audiveris_cmd:
         return None
 
     with tempfile.TemporaryDirectory() as tmp:
         out_dir = Path(tmp)
-        # Audiveris 5.3 CLI: options first, then "--" separator, then inputs.
-        cmd = [
-            settings.audiveris_cmd,
-            "-batch",
-            "-export",
-            "-output", str(out_dir),
-            "--",
-            *[str(p) for p in image_paths],
-        ]
+        log_text = ""
+        workers = max(1, min(settings.omr_parallel_pages, len(image_paths)))
         try:
-            # A page takes Audiveris 20-50s, so the allowance grows with the score.
-            proc = subprocess.run(
-                cmd, capture_output=True, text=True,
-                timeout=max(600, 120 * len(image_paths)), check=False,
-            )
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            # Misconfigured AUDIVERIS_CMD (missing/dir/not executable), launch
-            # timeout, etc. Don't fail the job - fall back to the next engine.
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                reads = [
+                    pool.submit(_read_page, image, out_dir, settings)
+                    for image in image_paths
+                ]
+                for done, read in enumerate(as_completed(reads), start=1):
+                    log_text += read.result()
+                    if progress_cb is not None:
+                        progress_cb(done / len(image_paths))
+        except OSError as exc:
+            # Misconfigured AUDIVERIS_CMD (missing/dir/not executable). Don't
+            # fail the job - fall back to the next engine.
             logger.warning("Audiveris launch failed (%s): %s", settings.audiveris_cmd, exc)
             return None
+
+        made = [path.name for path in _exported(out_dir)]
+        blank = [
+            image.name for image in image_paths
+            if not any(name.startswith(image.stem + ".") for name in made)
+        ]
+        if made and blank:
+            logger.warning("Audiveris found no music on %s", ", ".join(blank))
 
         musicxml = _read_musicxml_from_output(out_dir, image_paths)
         if not musicxml:
             return None
-        confidence = _parse_audiveris_confidence(proc.stdout + proc.stderr)
+        confidence = _parse_audiveris_confidence(log_text)
         return OmrResult(musicxml=musicxml, confidence=confidence, method=OmrMethod.AUDIVERIS)
 
 
@@ -280,10 +368,17 @@ def _finalise(result: OmrResult) -> OmrResult:
     return result
 
 
-def run_omr(image_paths: list[Path], settings: Settings) -> OmrResult:
-    """Execute the OMR cascade and return the best available result."""
+def run_omr(
+    image_paths: list[Path],
+    settings: Settings,
+    progress_cb: Callable[[float], None] | None = None,
+) -> OmrResult:
+    """Execute the OMR cascade and return the best available result.
+
+    ``progress_cb`` hears how much of the score has been read, from 0 to 1.
+    """
     pages = len(image_paths)
-    result = run_audiveris(image_paths, settings)
+    result = run_audiveris(image_paths, settings, progress_cb)
     if result and not _has_enough_notes(result, pages, settings):
         result = None
     if result and result.confidence >= settings.omr_confidence_threshold:

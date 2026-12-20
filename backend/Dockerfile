@@ -54,6 +54,15 @@ RUN apt-get update \
     && mkdir -p /opt/audiveris/bin \
     && { [ "${BIN}" = /opt/audiveris/bin/Audiveris ] || ln -sf "${BIN}" /opt/audiveris/bin/Audiveris; }
 
+# Audiveris ships asking Java for up to 8 GB. The app gives every page an
+# engine of its own and runs several at once; the largest page the app sends
+# reads in a 1 GB heap, and the cap stops a long score from taking the memory of
+# everything else on the machine.
+RUN CFG="$(find /opt -type f -name Audiveris.cfg | head -n1)" \
+    && test -n "${CFG}" \
+    && sed -i 's/^java-options=-Xmx.*/java-options=-Xmx1G/' "${CFG}" \
+    && grep -qx 'java-options=-Xmx1G' "${CFG}"
+
 # ---------------------------------------------------------------------------
 # OCR data for Audiveris
 # Without it Audiveris cannot tell lyrics from music: it reads stray letters as
