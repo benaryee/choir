@@ -44,6 +44,15 @@ class VoicePart(str, Enum):
     FULL = "full"
 
 
+# The four singing voices, in the order a score prints them from the top.
+SATB: tuple[VoicePart, ...] = (
+    VoicePart.SOPRANO,
+    VoicePart.ALTO,
+    VoicePart.TENOR,
+    VoicePart.BASS,
+)
+
+
 class OmrMethod(str, Enum):
     AUDIVERIS = "audiveris"
     CLAUDE_VISION = "claude_vision"  # staff pages read by Claude
@@ -83,7 +92,6 @@ class Timeline(BaseModel):
 
 class JobResult(BaseModel):
     musicxml_url: Optional[str] = None
-    audio: dict[str, str] = Field(default_factory=dict)  # voice -> mp3 url (sung)
     sounds: dict[str, SoundTracks] = Field(default_factory=dict)  # "voice" | "piano"
     timeline: Optional[Timeline] = None
     solfa: dict[str, str] = Field(default_factory=dict)  # voice -> solfa text url

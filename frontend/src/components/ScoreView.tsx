@@ -59,7 +59,7 @@ export function ScoreView({
   activeVoice: Voice;
   voicePartIndex: Partial<Record<Voice, number>>;
   partCount: number;
-  timeline?: Timeline | null;
+  timeline: Timeline | null;
   /** Where playback stands, in seconds; moves the marker while paused. */
   time: number;
   isPlaying: boolean;
@@ -277,7 +277,7 @@ export function ScoreView({
 function findSteps(
   osmd: OpenSheetMusicDisplay,
   wrapper: HTMLElement,
-  timeline?: Timeline | null
+  timeline: Timeline | null
 ): Step[] {
   const cursor = osmd.cursor;
   const bars = osmd.Sheet?.SourceMeasures?.length ?? 0;

@@ -1,27 +1,19 @@
 import { useState } from "react";
 import { submitCorrections } from "../api";
-import { VOICES, VOICE_COLORS, VOICE_LABELS } from "../types";
+import { SINGLE_VOICES, VOICE_COLORS, VOICE_LABELS } from "../types";
 import type { Job, Voice } from "../types";
 
 /**
  * Manual correction UI shown when OMR confidence is low. The detected parts are
  * listed beside the user's page image so they can confirm or fix voice labels
- * before the pipeline continues.
+ * before the pipeline continues. A part left as "Not sung" (an organ staff,
+ * say) gets no practice track. Polling picks the job up again once the server
+ * has the answers.
  */
-export function CorrectionScreen({
-  job,
-  onSubmitted,
-}: {
-  job: Job;
-  onSubmitted: () => void;
-}) {
-  const [assignments, setAssignments] = useState<Record<string, Voice>>(() => {
-    const init: Record<string, Voice> = {};
-    for (const p of job.detected_parts) {
-      init[p.id] = p.suggested_voice ?? "soprano";
-    }
-    return init;
-  });
+export function CorrectionScreen({ job }: { job: Job }) {
+  const [assignments, setAssignments] = useState<Record<string, Voice | null>>(() =>
+    Object.fromEntries(job.detected_parts.map((p) => [p.id, p.suggested_voice]))
+  );
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -31,9 +23,10 @@ export function CorrectionScreen({
     try {
       await submitCorrections(
         job.id,
-        Object.entries(assignments).map(([part_id, voice]) => ({ part_id, voice }))
+        Object.entries(assignments).flatMap(([part_id, voice]) =>
+          voice ? [{ part_id, voice }] : []
+        )
       );
-      onSubmitted();
     } catch (e) {
       setError((e as Error).message);
       setSubmitting(false);
@@ -67,21 +60,26 @@ export function CorrectionScreen({
                 </span>
               </div>
               <div className="mt-3 flex flex-wrap gap-2">
-                {VOICES.filter((v) => v !== "full").map((voice) => {
+                {[...SINGLE_VOICES, null].map((voice) => {
                   const selected = assignments[part.id] === voice;
                   return (
                     <button
-                      key={voice}
+                      key={voice ?? "none"}
                       onClick={() =>
                         setAssignments((a) => ({ ...a, [part.id]: voice }))
                       }
+                      aria-pressed={selected}
                       className="rounded-full px-3 py-1 text-sm font-medium transition-colors"
                       style={{
-                        backgroundColor: selected ? VOICE_COLORS[voice] : "#f1f5f9",
+                        backgroundColor: selected
+                          ? voice
+                            ? VOICE_COLORS[voice]
+                            : "#64748b"
+                          : "#f1f5f9",
                         color: selected ? "white" : "#475569",
                       }}
                     >
-                      {VOICE_LABELS[voice]}
+                      {voice ? VOICE_LABELS[voice] : "Not sung"}
                     </button>
                   );
                 })}

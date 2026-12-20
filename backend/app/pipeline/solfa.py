@@ -2,7 +2,7 @@
 
 Two directions are supported:
 
-* ``score_to_solfa`` / ``part_to_solfa`` - turn OMR/MusicXML notation into
+* ``score_to_solfa`` / ``part_to_solfa`` - turn the score's voices into
   readable Curwen tonic sol-fa text (for display and download).
 * ``solfa_to_musicxml`` - parse an uploaded tonic sol-fa piece into MusicXML so
   the existing extraction + synthesis pipeline can render a stave and audio.
@@ -38,7 +38,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ..models import VoicePart
+from ..models import SATB, VoicePart
 
 SOLFA_SUFFIXES = {".sol", ".solfa", ".txt"}
 
@@ -190,64 +190,33 @@ def _doh(score):
     return first.asKey("major").tonic
 
 
-def score_to_solfa(musicxml: str) -> tuple[dict[VoicePart, str], str]:
-    """Classify the score's parts and render each as tonic sol-fa text.
+def score_to_solfa(voices) -> tuple[dict[VoicePart, str], str]:
+    """Render each sung line of ``voices`` as tonic sol-fa text.
 
-    Returns ``(by_voice, key_name)``. Voice classification reuses the same
-    name/order heuristics as part extraction so the sol-fa lines line up with
-    the audio stems.
+    ``voices`` is the score as :func:`.parts.read_voices` split it, so the
+    sol-fa lines belong to the same singers as the audio. Returns
+    ``(by_voice, key_name)``.
     """
-    from music21 import converter
-
-    from .parts import _expand_voices, _VOICE_KEYWORDS, _VOICE_TOP_TO_BOTTOM
-
-    score = converter.parseData(musicxml, format="musicxml")
-    parts = _expand_voices(list(score.parts) if hasattr(score, "parts") else [])
-    if not parts:
+    if not voices.parts:
         return {}, "C"
 
     try:
-        tonic = _doh(score)
+        tonic = _doh(voices.score)
         tonic_pc = tonic.pitchClass
         key_name = tonic.name.replace("-", "b")  # music21 spells flats "D-"
-        # Anchor the reference doh to octave 4 for consistent octave marks.
-        ref_doh_midi = tonic_pc + 12 * (_REF_OCTAVE + 1)
-    except Exception:
+    except Exception:  # noqa: BLE001 - a score with no usable key is read in C
         tonic_pc = 0
         key_name = "C"
-        ref_doh_midi = 12 * (_REF_OCTAVE + 1)
+    # Anchor the reference doh to octave 4 for consistent octave marks.
+    ref_doh_midi = tonic_pc + 12 * (_REF_OCTAVE + 1)
 
     # Every voice shows the same beats for a bar, even where one of them has
     # nothing written to its end.
-    rows = zip(*(part.getElementsByClass("Measure") for part in parts))
+    rows = zip(*(part.getElementsByClass("Measure") for part in voices.parts))
     spans = [max(float(measure.highestTime) for measure in row) for row in rows]
 
-    # Classify each part by printed name, then fill the rest top-to-bottom.
-    def classify(name: str):
-        lowered = (name or "").lower()
-        for voice, keywords in _VOICE_KEYWORDS.items():
-            if any(kw in lowered for kw in keywords):
-                return voice
-        return None
-
-    assignments: dict[int, VoicePart] = {}
-    unassigned: list[int] = []
-    for idx, part in enumerate(parts):
-        voice = classify(str(part.partName or part.id or ""))
-        if voice is not None and voice not in assignments.values():
-            assignments[idx] = voice
-        else:
-            unassigned.append(idx)
-    remaining = [v for v in _VOICE_TOP_TO_BOTTOM if v not in assignments.values()]
-    for i, part_idx in enumerate(sorted(unassigned)):
-        if i < len(remaining):
-            assignments[part_idx] = remaining[i]
-
     out: dict[VoicePart, str] = {}
-    for idx, part in enumerate(parts):
-        voice = assignments.get(idx)
-        if voice is None:
-            continue
+    for voice, part in voices.sung:
         # Write men's parts an octave up, as sol-fa convention prints them.
         shift = _VOICE_OCTAVE_SHIFT.get(voice.value, 0)
         out[voice] = part_to_solfa(part, tonic_pc, ref_doh_midi + 12 * shift, spans)
@@ -258,9 +227,8 @@ def combined_solfa_text(
     by_voice: dict[VoicePart, str], key_name: str = "C"
 ) -> str:
     """A single labelled, downloadable sol-fa document for the whole piece."""
-    order = [VoicePart.SOPRANO, VoicePart.ALTO, VoicePart.TENOR, VoicePart.BASS]
     lines = [f"key: {key_name}", ""]
-    for voice in order:
+    for voice in SATB:
         if voice in by_voice:
             lines.append(f"{voice.value}: {by_voice[voice]}")
     return "\n".join(lines) + "\n"
@@ -412,9 +380,8 @@ def solfa_to_score(text: str):
     tonic_pc = m21key.Key(parsed.key_name).tonic.pitchClass
     ref_doh_midi = tonic_pc + 12 * (_REF_OCTAVE + 1)
 
-    order = ["soprano", "alto", "tenor", "bass"]
     score = stream.Score()
-    for voice in order:
+    for voice in (v.value for v in SATB):
         if voice not in parsed.voices:
             continue
         part = _build_part(parsed.voices[voice], voice, parsed, ref_doh_midi)

@@ -7,7 +7,7 @@ const DEFAULT_BPM = 120;
  * Seconds into the audio at which the music reaches ``position``, a count of
  * quarter notes from the start of the piece.
  */
-export function secondsAt(position: number, timeline?: Timeline | null): number {
+export function secondsAt(position: number, timeline: Timeline | null): number {
   const tempo = timeline?.tempo ?? [];
   if (tempo.length === 0) return (position * 60) / DEFAULT_BPM;
   let seconds = 0;
@@ -22,7 +22,7 @@ export function secondsAt(position: number, timeline?: Timeline | null): number 
 }
 
 /** How long the written music lasts, in seconds; 0 when it is not known. */
-export function writtenLength(timeline?: Timeline | null): number {
+export function writtenLength(timeline: Timeline | null): number {
   return timeline && timeline.length > 0 ? secondsAt(timeline.length, timeline) : 0;
 }
 

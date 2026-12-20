@@ -15,11 +15,12 @@ import re
 from pathlib import Path
 
 from ..config import Settings
+from ..models import SATB
 from .claude_vision import read_pages
 
 logger = logging.getLogger(__name__)
 
-_VOICES = ("soprano", "alto", "tenor", "bass")
+_VOICES = tuple(voice.value for voice in SATB)
 
 TRANSCRIBE_PROMPT = """\
 These images are the pages of one choral score, in order. First decide which \

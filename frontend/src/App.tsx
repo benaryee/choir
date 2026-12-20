@@ -24,7 +24,7 @@ export default function App() {
         {!jobId && <UploadScreen onUploaded={setJobId} />}
 
         {jobId && job && job.status === "needs_review" && (
-          <CorrectionScreen job={job} onSubmitted={() => { /* polling resumes */ }} />
+          <CorrectionScreen job={job} />
         )}
 
         {jobId && job && job.status === "succeeded" && (
@@ -47,10 +47,14 @@ export default function App() {
         {jobId && job && job.status === "failed" && (
           <div className="mx-auto max-w-2xl px-4">
             <div className="rounded-xl border border-red-200 bg-red-50 p-6">
-              <h2 className="font-semibold text-red-700">Processing failed</h2>
-              <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap text-xs text-red-600">
-                {job.error}
-              </pre>
+              <h2 className="font-semibold text-red-700">
+                We could not turn “{job.filename}” into practice tracks
+              </h2>
+              {job.error && (
+                <p className="mt-2 whitespace-pre-wrap break-words text-sm text-red-600">
+                  {job.error}
+                </p>
+              )}
               <button
                 onClick={reset}
                 className="mt-4 rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700"

@@ -33,12 +33,6 @@ export async function fetchJob(jobId: string): Promise<Job> {
   return (await res.json()) as Job;
 }
 
-export async function fetchMusicXml(url: string): Promise<string> {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`Failed to fetch MusicXML (${res.status})`);
-  return await res.text();
-}
-
 export async function fetchText(url: string): Promise<string> {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`Failed to fetch file (${res.status})`);

@@ -11,45 +11,41 @@ from pathlib import Path
 
 from .config import Settings, get_settings
 
+_CONTENT_TYPES = {
+    ".png": "image/png",
+    ".musicxml": "application/vnd.recordare.musicxml+xml",
+    ".xml": "application/xml",
+    ".mid": "audio/midi",
+    ".mp3": "audio/mpeg",
+    ".solfa": "text/plain; charset=utf-8",
+    ".pdf": "application/pdf",
+    ".txt": "text/plain; charset=utf-8",
+}
+
+
+def content_type(path: Path) -> str:
+    return _CONTENT_TYPES.get(path.suffix.lower(), "application/octet-stream")
+
 
 class Storage(ABC):
     @abstractmethod
-    def save_bytes(self, key: str, data: bytes, content_type: str = "application/octet-stream") -> str:
-        """Persist raw bytes under ``key`` and return a retrievable URL."""
-
-    @abstractmethod
-    def save_file(self, key: str, path: Path, content_type: str = "application/octet-stream") -> str:
+    def save_file(self, key: str, path: Path) -> str:
         """Persist a file under ``key`` and return a retrievable URL."""
-
-    @abstractmethod
-    def url_for(self, key: str) -> str:
-        ...
 
 
 class LocalStorage(Storage):
     """Writes objects under ``data_dir/store`` and serves them via the API."""
 
     def __init__(self, settings: Settings):
-        self.settings = settings
         self.root = settings.data_dir / "store"
         self.root.mkdir(parents=True, exist_ok=True)
+        self._base_url = settings.public_base_url.rstrip("/")
 
-    def _dest(self, key: str) -> Path:
-        dest = self.root / key
+    def save_file(self, key: str, path: Path) -> str:
+        dest = self.local_path(key)
         dest.parent.mkdir(parents=True, exist_ok=True)
-        return dest
-
-    def save_bytes(self, key: str, data: bytes, content_type: str = "application/octet-stream") -> str:
-        self._dest(key).write_bytes(data)
-        return self.url_for(key)
-
-    def save_file(self, key: str, path: Path, content_type: str = "application/octet-stream") -> str:
-        shutil.copyfile(path, self._dest(key))
-        return self.url_for(key)
-
-    def url_for(self, key: str) -> str:
-        base = self.settings.public_base_url.rstrip("/")
-        return f"{base}/files/{key}"
+        shutil.copyfile(path, dest)
+        return f"{self._base_url}/files/{key}"
 
     def local_path(self, key: str) -> Path:
         return self.root / key
@@ -59,34 +55,25 @@ class S3Storage(Storage):
     def __init__(self, settings: Settings):
         import boto3  # imported lazily so local dev needs no AWS deps configured
 
-        self.settings = settings
         self.bucket = settings.s3_bucket
-        session_kwargs = {"region_name": settings.s3_region}
+        client_kwargs = {"region_name": settings.s3_region}
         if settings.aws_access_key_id and settings.aws_secret_access_key:
-            session_kwargs.update(
+            client_kwargs.update(
                 aws_access_key_id=settings.aws_access_key_id,
                 aws_secret_access_key=settings.aws_secret_access_key,
             )
-        client_kwargs = dict(session_kwargs)
         if settings.s3_endpoint_url:
             client_kwargs["endpoint_url"] = settings.s3_endpoint_url
+            self._base_url = f"{settings.s3_endpoint_url.rstrip('/')}/{self.bucket}"
+        else:
+            self._base_url = f"https://{self.bucket}.s3.{settings.s3_region}.amazonaws.com"
         self.client = boto3.client("s3", **client_kwargs)
 
-    def save_bytes(self, key: str, data: bytes, content_type: str = "application/octet-stream") -> str:
-        self.client.put_object(Bucket=self.bucket, Key=key, Body=data, ContentType=content_type)
-        return self.url_for(key)
-
-    def save_file(self, key: str, path: Path, content_type: str = "application/octet-stream") -> str:
+    def save_file(self, key: str, path: Path) -> str:
         self.client.upload_file(
-            str(path), self.bucket, key, ExtraArgs={"ContentType": content_type}
+            str(path), self.bucket, key, ExtraArgs={"ContentType": content_type(path)}
         )
-        return self.url_for(key)
-
-    def url_for(self, key: str) -> str:
-        if self.settings.s3_endpoint_url:
-            base = self.settings.s3_endpoint_url.rstrip("/")
-            return f"{base}/{self.bucket}/{key}"
-        return f"https://{self.bucket}.s3.{self.settings.s3_region}.amazonaws.com/{key}"
+        return f"{self._base_url}/{key}"
 
 
 _storage: Storage | None = None

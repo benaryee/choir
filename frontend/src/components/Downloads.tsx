@@ -1,5 +1,5 @@
-import { SOUND_LABELS, VOICES, VOICE_LABELS } from "../types";
-import type { Job, Sound, Voice } from "../types";
+import { SINGLE_VOICES, SOUND_LABELS, VOICE_LABELS } from "../types";
+import type { Job, Sound } from "../types";
 
 function DownloadLink({
   href,
@@ -28,17 +28,16 @@ function DownloadLink({
  */
 export function Downloads({ job, sound }: { job: Job; sound: Sound }) {
   const { musicxml_url, solfa_combined_url, solfa } = job.result;
-  const inSound = job.result.sounds?.[sound]?.solo;
-  const audio = inSound ?? job.result.audio;
-  // The sung tracks keep the plain name they have always been saved under.
-  const soundTag = inSound && sound !== "voice" ? ` (${SOUND_LABELS[sound].toLowerCase()})` : "";
-  const solfaPdf = job.result.solfa_pdf ?? {};
+  const audio = job.result.sounds[sound]?.solo ?? {};
+  // The sung tracks carry no tag: the file name alone means "the choir".
+  const soundTag = sound !== "voice" ? ` (${SOUND_LABELS[sound].toLowerCase()})` : "";
+  const solfaPdf = job.result.solfa_pdf;
   const solfaCombinedPdf = job.result.solfa_combined_pdf_url;
-  const voices = VOICES.filter((v) => v !== "full") as Voice[];
+  const voices = SINGLE_VOICES;
 
   // Saved files carry the song's name, so parts of different songs can be
   // told apart on a phone. Sol-fa comes as a PDF sheet, which any phone
-  // opens; jobs from before the sheets existed fall back to plain text.
+  // opens; where a sheet could not be written the plain text stands in.
   const song = job.filename.replace(/\.[^.]+$/, "").trim() || "score";
   const solfaFile = (what: string, pdf: boolean) =>
     `${song} - ${what} sol-fa.${pdf ? "pdf" : "txt"}`;

@@ -1,22 +1,24 @@
 """ChoirParts FastAPI application.
 
 Endpoints:
-    POST /api/upload                 - accept a PDF/image, enqueue the pipeline.
+    POST /api/upload                 - accept a score (PDF, image or sol-fa text), enqueue the pipeline.
     GET  /api/jobs/{job_id}          - poll job status / stage / results.
     POST /api/jobs/{job_id}/corrections - submit manual voice-label fixes.
-    GET  /files/{key}                - serve locally-stored artefacts (dev).
+    GET  /files/{key}                - serve artefacts kept on local storage.
 """
 from __future__ import annotations
 
 import mimetypes
+import shutil
 import uuid
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Iterator
 
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response, StreamingResponse
 
+from . import __version__
 from .config import get_settings
 from .jobs import get_job_store
 from .models import (
@@ -27,16 +29,17 @@ from .models import (
     Stage,
     UploadResponse,
 )
-from .queue import enqueue
+from .queue import enqueue, enqueue_resume
 from .storage import LocalStorage, get_storage
 
 settings = get_settings()
 
-app = FastAPI(title="ChoirParts API", version="0.1.0")
+app = FastAPI(title="ChoirParts API", version=__version__)
+# The page is normally served from the same address as the API. This lets a
+# frontend hosted elsewhere call it too; nothing here uses cookies.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -47,14 +50,24 @@ ALLOWED_SUFFIXES = {
 }
 
 
+def _safe_filename(name: str | None) -> str:
+    """The name a browser sent, without any folders it came with.
+
+    The upload is saved under this name, so "../../x" must not be able to
+    climb out of the job's folder.
+    """
+    base = PurePosixPath((name or "").replace("\\", "/")).name
+    return base if base not in ("", ".", "..") else "upload"
+
+
 @app.get("/api/health")
 def health() -> dict:
     return {"status": "ok", "stages": [s.value for s in STAGE_ORDER]}
 
 
 @app.post("/api/upload", response_model=UploadResponse)
-async def upload(file: UploadFile = File(...)) -> UploadResponse:
-    filename = file.filename or "upload"
+def upload(file: UploadFile = File(...)) -> UploadResponse:
+    filename = _safe_filename(file.filename)
     suffix = Path(filename).suffix.lower()
     if suffix not in ALLOWED_SUFFIXES:
         raise HTTPException(
@@ -66,15 +79,12 @@ async def upload(file: UploadFile = File(...)) -> UploadResponse:
     job_upload_dir = settings.uploads_dir / job_id
     job_upload_dir.mkdir(parents=True, exist_ok=True)
     dest = job_upload_dir / filename
-
-    data = await file.read()
-    dest.write_bytes(data)
+    with dest.open("wb") as out:
+        shutil.copyfileobj(file.file, out)
 
     # Store the original through the storage layer (S3 in prod, disk in dev).
-    storage = get_storage()
-    storage.save_file(f"{job_id}/original/{filename}", dest)
+    get_storage().save_file(f"{job_id}/original/{filename}", dest)
 
-    store = get_job_store()
     job = Job(
         id=job_id,
         status=JobStatus.QUEUED,
@@ -82,7 +92,7 @@ async def upload(file: UploadFile = File(...)) -> UploadResponse:
         filename=filename,
         progress=1.0,
     )
-    store.create(job)
+    get_job_store().save(job)
 
     enqueue(job_id)
     return UploadResponse(job_id=job_id, status=job.status, stage=job.stage)
@@ -107,28 +117,10 @@ def submit_corrections(job_id: str, body: CorrectionRequest) -> Job:
             status_code=409, detail="Job is not awaiting manual correction"
         )
 
-    voice_by_part = {c.part_id: c.voice for c in body.corrections}
-
-    # Resume the pipeline asynchronously with the confirmed labels.
-    from .config import get_settings as _gs
-
-    if _gs().use_celery:
-        from .celery_app import celery
-
-        celery.send_task(
-            "choirparts.resume_pipeline",
-            args=[job_id, {pid: v.value for pid, v in voice_by_part.items()}],
-        )
-    else:
-        from concurrent.futures import ThreadPoolExecutor
-
-        from .pipeline.runner import resume_after_correction
-
-        ThreadPoolExecutor(max_workers=1).submit(
-            resume_after_correction, job_id, voice_by_part
-        )
-
+    # Marked as running before the worker is told, so the two never write the
+    # job at the same moment.
     updated = store.update(job_id, lambda j: setattr(j, "status", JobStatus.RUNNING))
+    enqueue_resume(job_id, {c.part_id: c.voice for c in body.corrections})
     return updated or job
 
 

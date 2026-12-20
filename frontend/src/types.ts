@@ -32,6 +32,9 @@ export type Voice = "soprano" | "alto" | "tenor" | "bass" | "full";
 
 export const VOICES: Voice[] = ["soprano", "alto", "tenor", "bass", "full"];
 
+// The voices one person sings, without the full choir.
+export const SINGLE_VOICES: Voice[] = VOICES.filter((voice) => voice !== "full");
+
 export const VOICE_LABELS: Record<Voice, string> = {
   soprano: "Soprano",
   alto: "Alto",
@@ -82,15 +85,14 @@ export interface Timeline {
 
 export interface JobResult {
   musicxml_url: string | null;
-  audio: Partial<Record<Voice, string>>;
-  // Absent on jobs processed before the piano sound and the marker existed.
-  sounds?: Partial<Record<Sound, SoundTracks>>;
-  timeline?: Timeline | null;
+  // Empty when the server has no synthesiser set up.
+  sounds: Partial<Record<Sound, SoundTracks>>;
+  timeline: Timeline | null;
   solfa: Partial<Record<Voice, string>>;
   solfa_combined_url: string | null;
-  // Printable sol-fa sheets (PDF); absent on jobs processed before they existed.
-  solfa_pdf?: Partial<Record<Voice, string>>;
-  solfa_combined_pdf_url?: string | null;
+  // Printable sol-fa sheets (PDF); empty when they could not be written.
+  solfa_pdf: Partial<Record<Voice, string>>;
+  solfa_combined_pdf_url: string | null;
 }
 
 export interface Job {

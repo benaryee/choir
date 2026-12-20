@@ -8,8 +8,9 @@ Strategy:
     3. Fallback: if confidence < ``OMR_CONFIDENCE_THRESHOLD``, ask Claude to read the staves.
     4. If confidence is still below ``OMR_MANUAL_THRESHOLD``, the runner surfaces
        the manual-correction UI.
-    5. Local-dev safety net: if no engine is configured, emit a sample SATB
-       score so the rest of the pipeline can be exercised end to end.
+    5. If nothing could be read, the job fails with a message saying so. Only
+       where no engine is configured at all (local development) is a sample
+       SATB score emitted, so the rest of the pipeline can be exercised.
 
 Each engine returns an :class:`OmrResult` (MusicXML text + confidence + method).
 """
@@ -53,6 +54,10 @@ class OmrResult:
     method: OmrMethod
 
 
+class UnreadableScore(Exception):
+    """No engine found music in the upload. The message is shown to the user."""
+
+
 def _read_musicxml(path: Path) -> str:
     """Audiveris writes either a .mxl (zip) or a plain MusicXML file."""
     if path.suffix != ".mxl":
@@ -62,6 +67,13 @@ def _read_musicxml(path: Path) -> str:
             if name.endswith((".xml", ".musicxml")) and "META-INF" not in name:
                 return zf.read(name).decode("utf-8")
     return ""
+
+
+def _exported(out_dir: Path) -> list[Path]:
+    return sorted(
+        path for path in out_dir.glob("**/*")
+        if path.suffix in (".mxl", ".musicxml", ".xml")
+    )
 
 
 def _read_musicxml_from_output(out_dir: Path, image_paths: list[Path]) -> str | None:
@@ -109,13 +121,6 @@ def _join_scores(scores: list[str]) -> str:
                 measure.set("number", str(number))
                 part.append(measure)
     return ET.tostring(root, encoding="unicode")
-
-
-def _exported(out_dir: Path) -> list[Path]:
-    return sorted(
-        path for path in out_dir.glob("**/*")
-        if path.suffix in (".mxl", ".musicxml", ".xml")
-    )
 
 
 # A page is a minute or two of work, even with the machine busy.
@@ -351,8 +356,8 @@ def run_claude_vision(image_paths: list[Path], settings: Settings) -> OmrResult 
     musicxml = _strip_code_fence(raw)
     if "<score-partwise" not in musicxml and "<score-timewise" not in musicxml:
         return None
-    # Vision output is plausible but unverified; keep below the Audiveris band so
-    # the runner still recommends a manual review.
+    # Vision output is plausible but unverified, so it ranks below a trusted
+    # Audiveris reading (~0.6) while staying above the manual-review threshold.
     return OmrResult(musicxml=musicxml, confidence=0.55, method=OmrMethod.CLAUDE_VISION)
 
 
@@ -401,7 +406,13 @@ def run_omr(
     if result is not None:
         return _finalise(result)
 
-    # Nothing configured -> deterministic sample so the pipeline still completes.
+    if settings.audiveris_cmd or settings.anthropic_api_key:
+        raise UnreadableScore(
+            "We could not find any music to read in this file. "
+            "Try a sharper, straighter photo, or a PDF of the score."
+        )
+    # No engine configured (local development): a sample score, so the rest of
+    # the pipeline can still be run.
     return OmrResult(
         musicxml=sample_satb_musicxml(), confidence=1.0, method=OmrMethod.SAMPLE
     )

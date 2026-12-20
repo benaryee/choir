@@ -1,15 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { fetchMusicXml } from "../api";
+import { fetchText } from "../api";
 import { SPEEDS, usePracticePlayer } from "../hooks/usePracticePlayer";
 import { clock, writtenLength } from "../lib/timeline";
 import { PartSelector } from "./PartSelector";
 import { ScoreView } from "./ScoreView";
+import { Segmented } from "./Segmented";
 import { SolfaView } from "./SolfaView";
 import { Downloads } from "./Downloads";
-import { SOUND_LABELS, VOICES } from "../types";
+import { SINGLE_VOICES, SOUND_LABELS } from "../types";
 import type { Job, Voice } from "../types";
 
 type ViewMode = "stave" | "solfa";
+
+const VIEW_OPTIONS: { value: ViewMode; label: string }[] = [
+  { value: "stave", label: "Stave" },
+  { value: "solfa", label: "Sol-fa" },
+];
 
 // What the score was read from, in a singer's words. The backend's method ids
 // name the engine that did the reading, which the choir has no use for, so
@@ -30,7 +36,7 @@ export function PlayerScreen({ job, onReset }: { job: Job; onReset: () => void }
 
   useEffect(() => {
     if (!job.result.musicxml_url) return;
-    fetchMusicXml(job.result.musicxml_url)
+    fetchText(job.result.musicxml_url)
       .then(setMusicXml)
       .catch((e) => setLoadError((e as Error).message));
   }, [job.result.musicxml_url]);
@@ -50,10 +56,8 @@ export function PlayerScreen({ job, onReset }: { job: Job; onReset: () => void }
   }, [job.detected_parts]);
 
   const availableVoices = useMemo(() => {
-    const tracks = job.result.sounds?.[sound]?.solo ?? job.result.audio;
-    const set = new Set<Voice>();
-    for (const v of VOICES) if (v !== "full" && tracks[v]) set.add(v);
-    return set;
+    const tracks = job.result.sounds[sound]?.solo ?? {};
+    return new Set(SINGLE_VOICES.filter((voice) => tracks[voice]));
   }, [job.result, sound]);
 
   const source = job.omr_method ? SOURCE_LABEL[job.omr_method] : undefined;
@@ -105,22 +109,7 @@ export function PlayerScreen({ job, onReset }: { job: Job; onReset: () => void }
         </div>
         <div className="flex items-center gap-2">
           {solfaUrl && (
-            <div className="flex rounded-lg border border-slate-300 p-0.5">
-              {(["stave", "solfa"] as ViewMode[]).map((mode) => (
-                <button
-                  key={mode}
-                  onClick={() => setView(mode)}
-                  className={[
-                    "rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
-                    view === mode
-                      ? "bg-indigo-600 text-white"
-                      : "text-slate-600 hover:bg-slate-100",
-                  ].join(" ")}
-                >
-                  {mode === "stave" ? "Stave" : "Sol-fa"}
-                </button>
-              ))}
-            </div>
+            <Segmented label="Notation" options={VIEW_OPTIONS} value={view} onChange={setView} />
           )}
           <button
             onClick={onReset}
@@ -199,27 +188,15 @@ export function PlayerScreen({ job, onReset }: { job: Job; onReset: () => void }
         <div className="mt-3 grid grid-cols-2 items-center gap-y-3 sm:grid-cols-[1fr_auto_1fr]">
           <div className="order-2 justify-self-start sm:order-1">
             {player.sounds.length > 1 && (
-              <div
-                role="group"
-                aria-label="Sound"
-                className="flex rounded-lg border border-slate-300 p-0.5"
-              >
-                {player.sounds.map((option) => (
-                  <button
-                    key={option}
-                    onClick={() => player.selectSound(option)}
-                    aria-pressed={sound === option}
-                    className={[
-                      "rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
-                      sound === option
-                        ? "bg-indigo-600 text-white"
-                        : "text-slate-600 hover:bg-slate-100",
-                    ].join(" ")}
-                  >
-                    {SOUND_LABELS[option]}
-                  </button>
-                ))}
-              </div>
+              <Segmented
+                label="Sound"
+                options={player.sounds.map((option) => ({
+                  value: option,
+                  label: SOUND_LABELS[option],
+                }))}
+                value={sound}
+                onChange={player.selectSound}
+              />
             )}
           </div>
 

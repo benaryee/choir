@@ -8,18 +8,12 @@ export const SPEEDS = [0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.3, 1.4, 1.5];
 const SOUND_KEY = "choir.sound";
 
 /** The file that plays when ``voice`` is chosen in ``sound``. */
-export function trackFor(
-  result: JobResult,
-  sound: Sound,
-  voice: Voice
-): string | undefined {
-  const tracks = result.sounds?.[sound];
-  if (tracks) {
-    if (voice === "full") return tracks.solo.full;
-    return tracks.practice[voice] ?? tracks.solo[voice];
-  }
-  // A job from before sounds existed has the sung tracks only.
-  return sound === "voice" ? result.audio[voice] : undefined;
+function trackFor(result: JobResult, sound: Sound, voice: Voice): string | undefined {
+  const tracks = result.sounds[sound];
+  if (!tracks) return undefined;
+  if (voice === "full") return tracks.solo.full;
+  // A lone voice has no mix to stand in front of: it plays on its own.
+  return tracks.practice[voice] ?? tracks.solo[voice];
 }
 
 function rememberedSound(): Sound | null {

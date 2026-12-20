@@ -1,7 +1,9 @@
 """Stage 3 - voice-part extraction with music21.
 
-Parses the OMR MusicXML, classifies each part as Soprano/Alto/Tenor/Bass and
-writes per-voice MusicXML + MIDI plus a merged full-SATB MIDI.
+Parses the OMR MusicXML, works out which line belongs to which singer
+(Soprano/Alto/Tenor/Bass) and writes per-voice MusicXML + MIDI plus a merged
+full-SATB MIDI. The sol-fa stage reads the same parsed voices, so the score is
+parsed once and every output agrees on who sings what.
 """
 from __future__ import annotations
 
@@ -10,7 +12,7 @@ import logging
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ..models import DetectedPart, VoicePart
+from ..models import SATB, DetectedPart, VoicePart
 
 logger = logging.getLogger(__name__)
 
@@ -22,20 +24,46 @@ _VOICE_KEYWORDS: dict[VoicePart, tuple[str, ...]] = {
     VoicePart.BASS: ("bass", "bari", "baritone", "b.", "basso"),
 }
 
-# Standard choral score layout, top staff to bottom. Used as the fallback when
-# parts carry no usable name (Audiveris often exports every part as "Voice").
-_VOICE_TOP_TO_BOTTOM = [VoicePart.SOPRANO, VoicePart.ALTO, VoicePart.TENOR, VoicePart.BASS]
-
-
 # The tempo MIDI plays at when a score sets none.
 DEFAULT_BPM = 120.0
+
+
+@dataclass
+class Voices:
+    """A score split into the lines its singers follow."""
+
+    score: object  # the parsed music21 score, its bars lined up
+    parts: list = field(default_factory=list)  # every line found, top to bottom
+    assigned: dict[int, VoicePart] = field(default_factory=dict)  # index in ``parts`` -> voice
+
+    @property
+    def sung(self) -> list[tuple[VoicePart, object]]:
+        """The lines that have a singer, in score order."""
+        return [
+            (self.assigned[idx], part)
+            for idx, part in enumerate(self.parts) if idx in self.assigned
+        ]
+
+    @property
+    def detected(self) -> list[DetectedPart]:
+        """Every line as the correction screen lists it."""
+        found = []
+        for idx, part in enumerate(self.parts):
+            label = str(part.partName or part.id or f"Part {idx + 1}")
+            found.append(DetectedPart(
+                id=_part_id(idx),
+                label=label,
+                suggested_voice=self.assigned.get(idx),
+                # A printed name is better evidence than a place in the score.
+                confidence=0.9 if _classify_by_name(label) is not None else 0.5,
+            ))
+        return found
 
 
 @dataclass
 class ExtractedParts:
     musicxml_paths: dict[VoicePart, Path] = field(default_factory=dict)
     midi_paths: dict[VoicePart, Path] = field(default_factory=dict)
-    detected: list[DetectedPart] = field(default_factory=list)
     # What the player needs to work out which note is sounding at a given
     # time, in quarter notes from the start of the piece: the tempo as
     # (position, quarter notes per minute), where each bar starts, and where
@@ -123,7 +151,7 @@ def align_bars(score) -> None:
     """
     from statistics import median
 
-    staves = list(score.parts) if hasattr(score, "parts") else []
+    staves = list(score.parts)
     rows = [list(staff.getElementsByClass("Measure")) for staff in staves]
     if len(rows) < 2 or len({len(row) for row in rows}) != 1:
         return
@@ -148,15 +176,20 @@ def align_bars(score) -> None:
         start += length
 
 
-def set_timing(score, parts: list, result: ExtractedParts) -> None:
+def _set_timing(voices: Voices, result: ExtractedParts) -> None:
     """Share the tempo between the voices and note where each bar falls."""
-    result.tempo_map = share_tempo(score, parts)
-    staves = list(score.parts) if hasattr(score, "parts") else []
+    score = voices.score
+    result.tempo_map = share_tempo(score, voices.parts)
+    staves = list(score.parts)
     if staves:
         result.measure_offsets = [
             float(m.offset) for m in staves[0].getElementsByClass("Measure")
         ]
     result.length = float(score.highestTime)
+
+
+def _part_id(idx: int) -> str:
+    return f"p{idx}"
 
 
 def _classify_by_name(name: str) -> VoicePart | None:
@@ -165,10 +198,6 @@ def _classify_by_name(name: str) -> VoicePart | None:
         if any(kw in lowered for kw in keywords):
             return voice
     return None
-
-
-def _confidence_for(name_match: bool) -> float:
-    return 0.9 if name_match else 0.5
 
 
 def _expand_voices(parts: list) -> list:
@@ -204,68 +233,90 @@ def _expand_voices(parts: list) -> list:
     return expanded
 
 
+def _assign_by_layout(parts: list) -> dict[int, VoicePart]:
+    """Work out who sings each line: by its printed name, then by its place."""
+    assigned: dict[int, VoicePart] = {}
+    unnamed: list[int] = []
+    for idx, part in enumerate(parts):
+        voice = _classify_by_name(str(part.partName or part.id or ""))
+        if voice is not None and voice not in assigned.values():
+            assigned[idx] = voice
+        else:
+            unnamed.append(idx)
+
+    # The leftovers take the remaining voices in the score's top-to-bottom
+    # staff order (the standard SATB layout; Audiveris often exports every
+    # part as "Voice"). This is far more robust than averaging pitches, which
+    # misfires on octave-displaced parts such as a tenor line notated an
+    # octave up on a treble-8 clef.
+    remaining = [v for v in SATB if v not in assigned.values()]
+    assigned.update(zip(unnamed, remaining))
+    return assigned
+
+
+def _assign_as_told(parts: list, overrides: dict[str, VoicePart]) -> dict[int, VoicePart]:
+    """The voices a user confirmed, keyed by the ids ``Voices.detected`` gave.
+
+    A line the user left out is not sung, and a voice named twice goes to the
+    first line that claimed it.
+    """
+    assigned: dict[int, VoicePart] = {}
+    for idx in range(len(parts)):
+        voice = overrides.get(_part_id(idx))
+        if voice in SATB and voice not in assigned.values():
+            assigned[idx] = voice
+    return assigned
+
+
+def read_voices(
+    musicxml: str, overrides: dict[str, VoicePart] | None = None
+) -> Voices:
+    """Parse ``musicxml`` and split it into the lines its singers follow.
+
+    ``overrides`` replaces the app's own guess at who sings what with the
+    user's, as ``{detected part id: voice}``.
+    """
+    from music21 import converter, stream
+
+    score = converter.parseData(musicxml, format="musicxml")
+    if not isinstance(score, stream.Score):
+        return Voices(score=stream.Score())
+    align_bars(score)
+    parts = _expand_voices(list(score.parts))
+    assigned = _assign_as_told(parts, overrides) if overrides else _assign_by_layout(parts)
+    return Voices(score=score, parts=parts, assigned=assigned)
+
+
+def _write_midi(music, path: Path) -> Path:
+    from music21 import midi
+
+    mf = midi.translate.streamToMidiFile(music)
+    mf.open(str(path), "wb")
+    mf.write()
+    mf.close()
+    return path
+
+
 def extract_parts(
-    musicxml: str,
-    out_dir: Path,
-    basename: str = "part",
-    choir_midi_program: int = 53,
+    voices: Voices, out_dir: Path, choir_midi_program: int = 53
 ) -> ExtractedParts:
-    """Split ``musicxml`` into per-voice streams and render MIDI for each."""
-    from music21 import converter, midi, stream
+    """Write each voice's MusicXML and MIDI, and the full choir's MIDI."""
+    from music21 import stream
 
     out_dir.mkdir(parents=True, exist_ok=True)
-    score = converter.parseData(musicxml, format="musicxml")
-    align_bars(score)
-    parts = _expand_voices(list(score.parts) if hasattr(score, "parts") else [])
-
     result = ExtractedParts()
-    if not parts:
+    if not voices.parts:
         return result
-    set_timing(score, parts, result)
-
-    # First pass: name-based classification.
-    assignments: dict[int, VoicePart] = {}
-    unassigned: list[int] = []
-    for idx, part in enumerate(parts):
-        name = part.partName or part.id or ""
-        voice = _classify_by_name(str(name))
-        if voice is not None and voice not in assignments.values():
-            assignments[idx] = voice
-        else:
-            unassigned.append(idx)
-
-    # Second pass: assign leftovers to the remaining voices following the score's
-    # top-to-bottom staff order (the standard SATB layout). This is far more
-    # robust than averaging pitches, which misfires on octave-displaced parts
-    # such as a tenor line notated an octave up on a treble-8 clef.
-    remaining = [v for v in _VOICE_TOP_TO_BOTTOM if v not in assignments.values()]
-    for i, part_idx in enumerate(sorted(unassigned)):
-        if i < len(remaining):
-            assignments[part_idx] = remaining[i]
+    _set_timing(voices, result)
 
     full_score = stream.Score()
-
-    for idx, part in enumerate(parts):
-        voice = assignments.get(idx)
-        printed = str(part.partName or part.id or f"Part {idx + 1}")
-        name_match = _classify_by_name(printed) is not None
-        result.detected.append(
-            DetectedPart(
-                id=f"p{idx}",
-                label=printed,
-                suggested_voice=voice,
-                confidence=_confidence_for(name_match),
-            )
-        )
-        if voice is None:
-            continue
-
+    for voice, part in voices.sung:
         full_score.insert(0, part)
 
         # The voice's own score is kept for reference and nothing later needs
         # it. A part that cannot be written out (an engine can report a note
         # of no length) must not cost the singer their practice tracks.
-        xml_path = out_dir / f"{basename}_{voice.value}.musicxml"
+        xml_path = out_dir / f"part_{voice.value}.musicxml"
         try:
             part.write("musicxml", fp=str(xml_path))
             result.musicxml_paths[voice] = xml_path
@@ -275,21 +326,8 @@ def extract_parts(
         # Applied after the MusicXML write so the notated score keeps the
         # engraver's own part naming; only the MIDI playback timbre changes.
         _apply_choral_timbre(part, choir_midi_program)
+        result.midi_paths[voice] = _write_midi(part, out_dir / f"part_{voice.value}.mid")
 
-        midi_path = out_dir / f"{basename}_{voice.value}.mid"
-        mf = midi.translate.streamToMidiFile(part)
-        mf.open(str(midi_path), "wb")
-        mf.write()
-        mf.close()
-        result.midi_paths[voice] = midi_path
-
-    # Merged full-choir MIDI.
     if len(full_score.parts) > 0:
-        full_midi = out_dir / f"{basename}_full.mid"
-        mf = midi.translate.streamToMidiFile(full_score)
-        mf.open(str(full_midi), "wb")
-        mf.write()
-        mf.close()
-        result.midi_paths[VoicePart.FULL] = full_midi
-
+        result.midi_paths[VoicePart.FULL] = _write_midi(full_score, out_dir / "part_full.mid")
     return result
