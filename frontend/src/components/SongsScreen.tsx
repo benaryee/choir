@@ -34,36 +34,27 @@ export function SongsScreen({ me, onShown }: { me: Me; onShown: () => void }) {
     <SongList songs={songs} empty="You have not uploaded a song yet." />
   );
 
-  // Modern: a big greeting, practice time as two tiles, one wide button, an open list.
+  // Modern: the greeting as the page's heading, practice time as a plain
+  // sentence, and the songs as an open list under a firm rule.
   if (theme === "modern") {
     return (
-      <div className="mx-auto flex max-w-3xl flex-col gap-6 px-4">
-        <h2 className="text-[28px] leading-tight text-slate-800">{greeting}</h2>
-        {total > 0 ? (
-          <div className="grid grid-cols-2 gap-4">
-            {[
-              [duration(week), "last 7 days"],
-              [duration(total), "in all"],
-            ].map(([figure, label]) => (
-              <div key={label} className="rounded-xl bg-slate-100 p-4 text-center">
-                <span className="block text-xl font-extrabold text-slate-800">{figure}</span>
-                <span className="block text-xs font-medium text-slate-500">practised, {label}</span>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <p className="text-sm text-slate-500">{nothingYet}</p>
-        )}
-        <button
-          onClick={upload}
-          className="w-full rounded-full bg-indigo-500 px-6 py-4 text-[15px] font-bold text-white hover:opacity-90"
-        >
+      <div className="mx-auto max-w-2xl px-4">
+        <h2 className="text-[2rem] leading-[1.1] text-slate-900 sm:text-[2.5rem]">{greeting}</h2>
+        <p className="mt-3 max-w-prose text-slate-600">
+          {total > 0 ? (
+            <>
+              You practised <strong className="text-slate-900">{duration(week)}</strong> in the last 7 days
+              and <strong className="text-slate-900">{duration(total)}</strong> in all.
+            </>
+          ) : (
+            nothingYet
+          )}
+        </p>
+        <button onClick={upload} className="btn-primary mt-6 w-full sm:w-auto">
           Upload a song
         </button>
-        <div>
-          <h3 className="mb-1 text-lg font-bold text-slate-800">My songs</h3>
-          <div className="-mx-4">{songs_}</div>
-        </div>
+        <h3 className="mt-10 border-b-2 border-slate-900 pb-2 text-lg text-slate-900">My songs</h3>
+        <div className="-mx-4">{songs_}</div>
       </div>
     );
   }

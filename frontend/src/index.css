@@ -67,31 +67,32 @@
 }
 
 :root[data-theme="modern"] {
-  --page: #FFFFFF;
-  --slate-50: 250 250 250;
-  --slate-100: 244 244 245;
-  --slate-200: 229 231 235;
-  --slate-300: 212 212 216;
-  --slate-400: 113 113 122;
-  --slate-500: 107 114 128;
-  --slate-600: 63 63 70;
-  --slate-700: 39 39 42;
-  --slate-800: 11 11 15;
-  --slate-900: 9 9 11;
-  --indigo-50: 255 241 237;
-  --indigo-100: 255 225 217;
-  --indigo-400: 255 138 110;
-  --indigo-500: 255 90 54;
-  --indigo-600: 11 11 15;
-  --indigo-700: 39 39 42;
-  --radius-md: 0.625rem;
-  --radius-lg: 0.875rem;
-  --radius-xl: 1.125rem;
-  --radius-2xl: 1.375rem;
-  --font-body: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --font-display: inherit;
-  --display-weight: 800;
-  --display-spacing: -0.02em;
+  /* Ink on a pale ground. The only colour on a page is a voice's. */
+  --page: #F1F3F8;
+  --slate-50: 246 247 251;
+  --slate-100: 233 236 243;
+  --slate-200: 214 219 230;
+  --slate-300: 190 197 213;
+  --slate-400: 104 113 138;
+  --slate-500: 85 94 120;
+  --slate-600: 58 67 94;
+  --slate-700: 38 47 76;
+  --slate-800: 24 33 62;
+  --slate-900: 18 27 54;
+  --indigo-50: 229 233 245;
+  --indigo-100: 208 215 236;
+  --indigo-400: 92 108 168;
+  --indigo-500: 46 62 122;
+  --indigo-600: 18 27 54;
+  --indigo-700: 38 47 76;
+  --radius-md: 0.3125rem;
+  --radius-lg: 0.375rem;
+  --radius-xl: 0.5rem;
+  --radius-2xl: 0.875rem;
+  --font-body: "Atkinson Hyperlegible Next Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Besley Variable", Georgia, "Times New Roman", serif;
+  --display-weight: 700;
+  --display-spacing: -0.01em;
 }
 
 :root[data-theme="royal"] {
@@ -130,8 +131,53 @@ body {
 }
 
 h1,
-h2 {
+h2,
+h3 {
   font-family: var(--font-display);
   font-weight: var(--display-weight);
   letter-spacing: var(--display-spacing);
+}
+
+:focus-visible {
+  outline: 2px solid rgb(var(--slate-900));
+  outline-offset: 2px;
+}
+
+@layer components {
+  .btn-primary {
+    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-indigo-600 px-5 text-[15px] font-semibold text-white transition-colors hover:bg-indigo-700 disabled:opacity-50;
+  }
+  .btn-quiet {
+    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-slate-300 px-4 text-[15px] font-semibold text-slate-700 transition-colors hover:bg-slate-100 disabled:opacity-50;
+  }
+  /* A sheet of paper on the stand: the score, a form, a table. */
+  .sheet {
+    @apply rounded-xl border border-slate-200 bg-white;
+  }
+}
+
+/* The four voices coming in one after another, once, when the mark first shows. */
+@keyframes voice-enters {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.voices-enter line {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: voice-enters 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) forwards;
+}
+.voices-enter line:nth-child(2) { animation-delay: 0.25s; }
+.voices-enter line:nth-child(3) { animation-delay: 0.5s; }
+.voices-enter line:nth-child(4) { animation-delay: 0.75s; }
+
+@media (prefers-reduced-motion: reduce) {
+  .voices-enter line {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
 }

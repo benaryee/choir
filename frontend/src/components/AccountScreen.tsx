@@ -5,7 +5,7 @@ import { Field } from "./Field";
 import type { User } from "../types";
 
 /** A person's own details, and where they change their password. */
-export function AccountScreen({ user }: { user: User }) {
+export function AccountScreen({ user, onSignOut }: { user: User; onSignOut: () => void }) {
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [busy, setBusy] = useState(false);
@@ -29,11 +29,11 @@ export function AccountScreen({ user }: { user: User }) {
 
   return (
     <div className="mx-auto max-w-md px-4">
-      <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
-        <h2 className="text-xl font-semibold text-slate-800">{user.name}</h2>
-        <p className="text-sm text-slate-500">{user.phone}</p>
+      <div>
+        <h2 className="text-[2rem] leading-[1.1] text-slate-900">{user.name}</h2>
+        <p className="mt-1.5 text-slate-600">{user.phone}</p>
 
-        <h3 className="mt-6 text-sm font-semibold uppercase tracking-wide text-slate-400">Look</h3>
+        <h3 className="mt-10 border-b-2 border-slate-900 pb-2 text-lg text-slate-900">Look</h3>
         <div role="radiogroup" aria-label="Look" className="mt-3 grid grid-cols-2 gap-2">
           {THEMES.map((option) => (
             <button
@@ -46,8 +46,8 @@ export function AccountScreen({ user }: { user: User }) {
                 setTheme(option.id);
               }}
               className={[
-                "rounded-lg border-2 p-3 text-left",
-                theme === option.id ? "border-indigo-600" : "border-slate-200 hover:border-indigo-400",
+                "rounded-lg border-2 bg-white p-3 text-left",
+                theme === option.id ? "border-slate-900" : "border-slate-200 hover:border-slate-400",
               ].join(" ")}
             >
               <span className="flex gap-1" aria-hidden="true">
@@ -64,12 +64,10 @@ export function AccountScreen({ user }: { user: User }) {
             </button>
           ))}
         </div>
-        <p className="mt-2 text-xs text-slate-400">Remembered on this phone or computer.</p>
+        <p className="mt-2 text-xs text-slate-500">Remembered on this phone or computer.</p>
 
-        <form onSubmit={submit} className="mt-6 space-y-4">
-          <h3 className="text-sm font-semibold uppercase tracking-wide text-slate-400">
-            Change password
-          </h3>
+        <form onSubmit={submit} className="mt-10 space-y-4">
+          <h3 className="border-b-2 border-slate-900 pb-2 text-lg text-slate-900">Password</h3>
           <Field
             label="Current password"
             type="password"
@@ -101,11 +99,15 @@ export function AccountScreen({ user }: { user: User }) {
           <button
             type="submit"
             disabled={busy}
-            className="w-full rounded-lg bg-indigo-600 px-4 py-2.5 font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+            className="btn-primary w-full"
           >
             {busy ? "One moment…" : "Change password"}
           </button>
         </form>
+
+        <button onClick={onSignOut} className="btn-quiet mt-10 w-full">
+          Sign out
+        </button>
       </div>
     </div>
   );

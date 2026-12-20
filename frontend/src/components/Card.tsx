@@ -1,4 +1,4 @@
-/** A white panel, optionally with a small heading across its top. */
+/** A white sheet, optionally with a heading across its top. */
 export function Card({
   title,
   className = "",
@@ -9,9 +9,9 @@ export function Card({
   children: React.ReactNode;
 }) {
   return (
-    <div className={`rounded-xl border border-slate-200 bg-white shadow-sm ${className}`}>
+    <div className={`sheet ${className}`}>
       {title && (
-        <h3 className="border-b border-slate-100 px-4 py-3 text-sm font-semibold uppercase tracking-wide text-slate-400">
+        <h3 className="border-b border-slate-200 px-4 py-3 text-base font-semibold text-slate-900">
           {title}
         </h3>
       )}

@@ -36,6 +36,11 @@ export function UploadScreen({ onUploaded }: { onUploaded: (jobId: string) => vo
 
   return (
     <div className="mx-auto max-w-2xl px-4">
+      <h2 className="text-[2rem] leading-[1.1] text-slate-900">Upload a song</h2>
+      <p className="mt-3 max-w-prose text-slate-600">
+        A photo or PDF of the sheet music, or a tonic sol-fa file. Sharp, straight photos read best.
+      </p>
+
       <div
         onDragOver={(e) => {
           e.preventDefault();
@@ -43,32 +48,21 @@ export function UploadScreen({ onUploaded }: { onUploaded: (jobId: string) => vo
         }}
         onDragLeave={() => setDragging(false)}
         onDrop={onDrop}
-        onClick={() => inputRef.current?.click()}
         className={[
-          "flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed p-16 text-center transition-colors",
-          dragging
-            ? "border-indigo-500 bg-indigo-50"
-            : "border-slate-300 bg-white hover:border-indigo-400",
+          "mt-6 flex flex-col items-center rounded-xl border-2 border-dashed px-6 py-12 text-center transition-colors",
+          dragging ? "border-slate-900 bg-indigo-50" : "border-slate-300 bg-white",
         ].join(" ")}
       >
-        <svg
-          className="mb-4 h-12 w-12 text-indigo-500"
-          fill="none"
-          viewBox="0 0 24 24"
-          strokeWidth={1.5}
-          stroke="currentColor"
+        <button
+          type="button"
+          onClick={() => inputRef.current?.click()}
+          disabled={uploadFraction !== null}
+          className="btn-primary"
         >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5m-13.5-9L12 3m0 0 4.5 4.5M12 3v13.5"
-          />
-        </svg>
-        <p className="text-lg font-medium text-slate-700">
-          Drag &amp; drop a score, or click to browse
-        </p>
-        <p className="mt-1 text-sm text-slate-400">
-          Sheet music (PDF, JPG, PNG) or a Tonic Sol-fa file (.sol, .solfa, .txt)
+          Choose a file
+        </button>
+        <p className="mt-3 text-sm text-slate-500">
+          On a computer you can also drop the file here.
         </p>
         <input
           ref={inputRef}
@@ -90,14 +84,14 @@ export function UploadScreen({ onUploaded }: { onUploaded: (jobId: string) => vo
               style={{ width: `${Math.round(uploadFraction * 100)}%` }}
             />
           </div>
-          <p className="mt-2 text-center text-sm text-slate-500">
-            Uploading… {Math.round(uploadFraction * 100)}%
+          <p className="mt-2 text-sm text-slate-600" role="status">
+            Uploading, {Math.round(uploadFraction * 100)}%
           </p>
         </div>
       )}
 
       {error && (
-        <p className="mt-4 rounded-lg bg-red-50 p-3 text-center text-sm text-red-600">
+        <p role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">
           {error}
         </p>
       )}

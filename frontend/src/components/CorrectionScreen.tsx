@@ -35,28 +35,23 @@ export function CorrectionScreen({ job }: { job: Job }) {
 
   return (
     <div className="mx-auto max-w-5xl px-4">
-      <div className="mb-6 rounded-xl bg-amber-50 p-4 text-amber-800">
-        <p className="font-semibold">We need your help reading this score.</p>
-        <p className="text-sm">
-          Confidence was low
-          {job.omr_confidence != null
-            ? ` (${Math.round(job.omr_confidence * 100)}%)`
-            : ""}
-          . Confirm the voice for each detected part.
-        </p>
-      </div>
+      <h2 className="text-[2rem] leading-[1.1] text-slate-900">Who sings each line?</h2>
+      <p className="mb-6 mt-3 max-w-prose text-slate-600">
+        We were not sure when reading this score. Choose the voice for each line we found, then
+        carry on.
+      </p>
 
       <div className="grid gap-6 md:grid-cols-2">
         <div className="space-y-3">
           {job.detected_parts.map((part) => (
             <div
               key={part.id}
-              className="rounded-lg border border-slate-200 bg-white p-4"
+              className="sheet p-4"
             >
               <div className="flex items-center justify-between">
                 <span className="font-medium text-slate-700">{part.label}</span>
-                <span className="text-xs text-slate-400">
-                  {Math.round(part.confidence * 100)}% conf.
+                <span className="text-xs text-slate-500">
+                  {Math.round(part.confidence * 100)}% sure
                 </span>
               </div>
               <div className="mt-3 flex flex-wrap gap-2">
@@ -69,7 +64,7 @@ export function CorrectionScreen({ job }: { job: Job }) {
                         setAssignments((a) => ({ ...a, [part.id]: voice }))
                       }
                       aria-pressed={selected}
-                      className="rounded-full px-3 py-1 text-sm font-medium transition-colors"
+                      className="min-h-[40px] rounded-lg px-3.5 text-sm font-semibold transition-colors"
                       style={{
                         backgroundColor: selected
                           ? voice
@@ -108,9 +103,9 @@ export function CorrectionScreen({ job }: { job: Job }) {
         <button
           onClick={submit}
           disabled={submitting}
-          className="rounded-lg bg-indigo-600 px-6 py-2 font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+          className="btn-primary"
         >
-          {submitting ? "Continuing…" : "Confirm parts & continue"}
+          {submitting ? "Carrying on…" : "Carry on"}
         </button>
       </div>
     </div>

@@ -8,7 +8,7 @@ import { useSyncExternalStore } from "react";
 export type Theme = "classic" | "hymnal" | "modern" | "royal";
 
 export const THEMES: { id: Theme; name: string; note: string; swatch: string[] }[] = [
-  { id: "modern", name: "Modern", note: "White and black with a coral touch", swatch: ["#FFFFFF", "#0B0B0F", "#0B0B0F", "#FF5A36"] },
+  { id: "modern", name: "Modern", note: "Ink on a pale ground, the voices in colour", swatch: ["#F1F3F8", "#121B36", "#e11d48", "#0891b2"] },
   { id: "classic", name: "Classic", note: "Clean blue and grey", swatch: ["#f8fafc", "#4f46e5", "#1e293b", "#6366f1"] },
   { id: "hymnal", name: "Warm hymnal", note: "Cream, wine red, serif headings", swatch: ["#FBF6EC", "#7A1F2B", "#2B1B17", "#8E2A38"] },
   { id: "royal", name: "Royal", note: "Purple, soft and rounded", swatch: ["#FAF7FF", "#5B21B6", "#1F1235", "#6D28D9"] },

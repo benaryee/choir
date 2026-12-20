@@ -7,8 +7,7 @@ import type { AdminPersonDetail } from "../../types";
 import { Card } from "../Card";
 import { SongList } from "../SongList";
 
-const BUTTON =
-  "rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-50";
+const BUTTON = "btn-quiet";
 
 /** One member, as the admin sees them: their songs, their practice, their account. */
 export function PersonScreen({ userId }: { userId: number }) {
@@ -27,7 +26,7 @@ export function PersonScreen({ userId }: { userId: number }) {
 
   if (!person) {
     return (
-      <p className={`p-8 text-center text-sm ${error ? "text-red-500" : "text-slate-400"}`}>
+      <p className={`p-8 text-center text-sm ${error ? "text-red-700" : "text-slate-500"}`}>
         {error ?? "Loading…"}
       </p>
     );
@@ -59,20 +58,27 @@ export function PersonScreen({ userId }: { userId: number }) {
 
   return (
     <div className="mx-auto max-w-5xl space-y-6 px-4">
-      <button onClick={() => navigate("/admin/people")} className="text-sm text-indigo-600 hover:underline">
-        ← All people
+      <button
+        onClick={() => navigate("/admin/people")}
+        className="text-sm font-semibold text-slate-900 underline underline-offset-4"
+      >
+        Back to all people
       </button>
 
       <Card className="p-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <h2 className="text-xl font-semibold text-slate-800">
+            <h2 className="text-2xl text-slate-900">
               {user.name}
-              {user.is_admin && <span className="ml-2 text-sm font-normal text-indigo-600">admin</span>}
-              {!user.is_active && <span className="ml-2 text-sm font-normal text-red-600">turned off</span>}
+              {user.is_admin && (
+                <span className="ml-2 font-sans text-sm font-normal tracking-normal text-slate-600">admin</span>
+              )}
+              {!user.is_active && (
+                <span className="ml-2 font-sans text-sm font-normal tracking-normal text-red-700">turned off</span>
+              )}
             </h2>
-            <p className="text-sm text-slate-500">
-              {user.phone} · code {user.signup_code} · joined {when(user.created_at)} · last seen{" "}
+            <p className="mt-1 text-sm text-slate-600">
+              {user.phone}, joined {when(user.created_at)} with code {user.signup_code}, last seen{" "}
               {when(user.last_seen_at)}
             </p>
             <p className="mt-1 text-sm text-slate-500">
@@ -86,7 +92,7 @@ export function PersonScreen({ userId }: { userId: number }) {
                 <button
                   onClick={reset}
                   disabled={busy}
-                  className="rounded-lg bg-amber-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-amber-700 disabled:opacity-50"
+                  className="btn-primary"
                 >
                   Yes, give a new password
                 </button>
@@ -135,11 +141,11 @@ export function PersonScreen({ userId }: { userId: number }) {
                 className="flex flex-wrap justify-between gap-x-4 px-4 py-2.5 text-sm"
               >
                 <span className="text-slate-700">
-                  <span className="font-medium text-slate-900">{songTitle(row.song)}</span> —{" "}
-                  {VOICE_LABELS[row.voice]}, {SOUND_LABELS[row.sound].toLowerCase()}
+                  <span className="font-medium text-slate-900">{songTitle(row.song)}</span>,{" "}
+                  {VOICE_LABELS[row.voice].toLowerCase()}, {SOUND_LABELS[row.sound].toLowerCase()}
                 </span>
                 <span className="text-xs text-slate-500">
-                  {duration(row.seconds)} · last on {row.last_day}
+                  {duration(row.seconds)}, last on {row.last_day}
                 </span>
               </li>
             ))}

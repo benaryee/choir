@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fetchText } from "../api";
 import { usePracticeLog } from "../hooks/usePracticeLog";
 import { SPEEDS, usePracticePlayer } from "../hooks/usePracticePlayer";
+import { songTitle } from "../lib/format";
 import { clock, writtenLength } from "../lib/timeline";
+import { PauseIcon, PlayIcon, RestartIcon } from "./Icons";
 import { PartSelector } from "./PartSelector";
 import { ScoreView } from "./ScoreView";
 import { Segmented } from "./Segmented";
@@ -22,11 +24,11 @@ const VIEW_OPTIONS: { value: ViewMode; label: string }[] = [
 // name the engine that did the reading, which the choir has no use for, so
 // they are never shown as they are.
 const SOURCE_LABEL: Record<string, string> = {
-  audiveris: "staff notation",
-  claude_vision: "staff notation",
-  claude_solfa: "tonic sol-fa",
-  solfa: "tonic sol-fa",
-  sample: "sample song",
+  audiveris: "read from staff notation",
+  claude_vision: "read from staff notation",
+  claude_solfa: "read from tonic sol-fa",
+  solfa: "read from tonic sol-fa",
+  sample: "a sample song",
 };
 
 export function PlayerScreen({ job, onReset }: { job: Job; onReset: () => void }) {
@@ -95,10 +97,12 @@ export function PlayerScreen({ job, onReset }: { job: Job; onReset: () => void }
 
   return (
     <div className="mx-auto max-w-5xl px-4">
-      <div className="mb-4 flex items-center justify-between">
-        <div>
-          <h2 className="text-xl font-semibold text-slate-800">{job.filename}</h2>
-          <p className="text-sm text-slate-500">
+      <div className="mb-5 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+        <div className="min-w-0">
+          <h2 className="break-words text-[1.75rem] leading-[1.1] text-slate-900 sm:text-[2rem]">
+            {songTitle(job.filename)}
+          </h2>
+          <p className="mt-1.5 text-sm text-slate-500">
             {/* A typed sol-fa file has no pages to count. */}
             {[
               job.page_count > 0 &&
@@ -106,23 +110,15 @@ export function PlayerScreen({ job, onReset }: { job: Job; onReset: () => void }
               source,
             ]
               .filter(Boolean)
-              .join(" · ")}
+              .join(", ")}
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          {solfaUrl && (
-            <Segmented label="Notation" options={VIEW_OPTIONS} value={view} onChange={setView} />
-          )}
-          <button
-            onClick={onReset}
-            className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100"
-          >
-            New upload
-          </button>
-        </div>
+        {solfaUrl && (
+          <Segmented label="Notation" options={VIEW_OPTIONS} value={view} onChange={setView} />
+        )}
       </div>
 
-      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+      <div className="sheet p-3 sm:p-4">
         {view === "solfa" && solfaUrl ? (
           <SolfaView url={solfaUrl} />
         ) : musicXml ? (
@@ -138,23 +134,29 @@ export function PlayerScreen({ job, onReset }: { job: Job; onReset: () => void }
             bottomInset={bottomInset}
           />
         ) : loadError ? (
-          <p className="p-8 text-center text-red-500">{loadError}</p>
+          <p className="p-8 text-center text-red-700">{loadError}</p>
         ) : (
-          <p className="p-8 text-center text-slate-400">Loading score…</p>
+          <p className="p-8 text-center text-slate-500">Loading the score…</p>
         )}
       </div>
 
-      <div className="mt-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-        <Downloads job={job} sound={sound} />
-      </div>
+      <Downloads job={job} sound={sound} />
 
+      <p className="mt-6 text-sm text-slate-500">
+        Finished with this one?{" "}
+        <button onClick={onReset} className="font-semibold text-slate-900 underline underline-offset-4">
+          Upload another song
+        </button>
+      </p>
+
+      {/* The deck: everything that plays the song, docked to the bottom of the window. */}
       <div
         ref={barRef}
-        className="sticky bottom-0 mt-6 rounded-xl border border-slate-200 bg-white/95 p-3 shadow-lg backdrop-blur sm:p-4"
+        className="sticky bottom-0 -mx-4 mt-6 rounded-t-2xl bg-slate-900 p-3 pb-4 text-white shadow-[0_-8px_24px_rgb(var(--slate-900)/0.18)] sm:bottom-3 sm:mx-0 sm:rounded-2xl sm:p-4"
       >
         {hasAudio && (
           <div className="mb-3 flex items-center gap-3">
-            <span className="w-9 text-right text-xs tabular-nums text-slate-500">
+            <span className="w-9 text-right text-xs tabular-nums text-white/70">
               {clock(shown / rate)}
             </span>
             <input
@@ -173,9 +175,9 @@ export function PlayerScreen({ job, onReset }: { job: Job; onReset: () => void }
               onBlur={letGo}
               aria-label="Position in the song"
               aria-valuetext={`${clock(shown / rate)} of ${clock(length / rate)}`}
-              className="h-1.5 min-w-0 flex-1 cursor-pointer accent-indigo-600 disabled:cursor-default"
+              className="h-1.5 min-w-0 flex-1 cursor-pointer accent-white disabled:cursor-default"
             />
-            <span className="w-9 text-xs tabular-nums text-slate-500">
+            <span className="w-9 text-xs tabular-nums text-white/70">
               {length ? clock(length / rate) : "–:––"}
             </span>
           </div>
@@ -191,6 +193,7 @@ export function PlayerScreen({ job, onReset }: { job: Job; onReset: () => void }
           <div className="order-2 justify-self-start sm:order-1">
             {player.sounds.length > 1 && (
               <Segmented
+                dark
                 label="Sound"
                 options={player.sounds.map((option) => ({
                   value: option,
@@ -204,24 +207,26 @@ export function PlayerScreen({ job, onReset }: { job: Job; onReset: () => void }
 
           <div className="order-1 col-span-2 flex items-center justify-center gap-4 sm:order-2 sm:col-span-1">
             <button
+              onClick={player.stop}
+              disabled={!hasAudio}
+              className="flex h-11 w-11 items-center justify-center rounded-full text-white/85 hover:bg-white/10 disabled:opacity-40"
+              aria-label="Back to the start"
+            >
+              <RestartIcon />
+            </button>
+            <button
               onClick={player.toggle}
               disabled={!hasAudio}
               className={[
-                "flex h-12 w-12 items-center justify-center rounded-full bg-indigo-600 text-white shadow hover:bg-indigo-700 disabled:opacity-40",
-                isPlaying && player.isWaiting ? "animate-pulse" : "",
+                "flex h-14 w-14 items-center justify-center rounded-full bg-white text-slate-900 hover:bg-slate-100 disabled:opacity-40",
+                isPlaying && player.isWaiting ? "motion-safe:animate-pulse" : "",
               ].join(" ")}
               aria-label={isPlaying ? "Pause" : "Play"}
             >
-              {isPlaying ? "❚❚" : "▶"}
+              {isPlaying ? <PauseIcon className="h-6 w-6" /> : <PlayIcon className="h-6 w-6" />}
             </button>
-            <button
-              onClick={player.stop}
-              disabled={!hasAudio}
-              className="flex h-12 w-12 items-center justify-center rounded-full border border-slate-300 text-slate-600 hover:bg-slate-100 disabled:opacity-40"
-              aria-label="Back to the start"
-            >
-              ■
-            </button>
+            {/* Keeps play in the middle of the row. */}
+            <span className="h-11 w-11" aria-hidden="true" />
           </div>
 
           <div className="order-3 justify-self-end">
@@ -229,19 +234,19 @@ export function PlayerScreen({ job, onReset }: { job: Job; onReset: () => void }
               <div
                 role="group"
                 aria-label="Speed"
-                className="flex items-center rounded-lg border border-slate-300 p-0.5"
+                className="flex items-center rounded-lg bg-white/10 p-1"
               >
                 <button
                   onClick={() => player.setRate(slower)}
                   disabled={slower === undefined}
-                  className="h-8 w-8 rounded-md text-lg leading-none text-slate-600 hover:bg-slate-100 disabled:opacity-30"
+                  className="h-9 w-9 rounded-md text-lg leading-none text-white hover:bg-white/10 disabled:opacity-30"
                   aria-label="Slower"
                 >
                   −
                 </button>
                 <button
                   onClick={() => player.setRate(1)}
-                  className="min-w-[3.25rem] rounded-md px-1 py-1.5 text-sm font-medium tabular-nums text-slate-700 hover:bg-slate-100"
+                  className="min-h-[36px] min-w-[3.25rem] rounded-md px-1 text-sm font-semibold tabular-nums text-white hover:bg-white/10"
                   aria-label={`Speed ${Math.round(rate * 100)} percent. Tap for normal speed`}
                   title="Normal speed"
                 >
@@ -250,7 +255,7 @@ export function PlayerScreen({ job, onReset }: { job: Job; onReset: () => void }
                 <button
                   onClick={() => player.setRate(faster)}
                   disabled={faster === undefined}
-                  className="h-8 w-8 rounded-md text-lg leading-none text-slate-600 hover:bg-slate-100 disabled:opacity-30"
+                  className="h-9 w-9 rounded-md text-lg leading-none text-white hover:bg-white/10 disabled:opacity-30"
                   aria-label="Faster"
                 >
                   +
@@ -261,18 +266,18 @@ export function PlayerScreen({ job, onReset }: { job: Job; onReset: () => void }
         </div>
 
         {!hasAudio && (
-          <p className="mt-3 text-center text-xs text-slate-400">
-            Audio synthesis is not configured on the server — score view only.
+          <p className="mt-3 text-center text-xs text-white/70">
+            This song has no sound yet. You can still read the score.
           </p>
         )}
         {hasAudio && player.failed && (
-          <p className="mt-3 text-center text-xs text-red-500">
-            The audio did not load. Check your connection and press play again.
+          <p role="alert" className="mt-3 text-center text-xs font-semibold text-amber-300">
+            The sound did not load. Check your connection and press play again.
           </p>
         )}
         {hasAudio && !player.failed && (
-          <p className="mt-3 hidden text-center text-xs text-slate-400 sm:block">
-            Practice mode: selected part at 100%, others at 20%.
+          <p className="mt-3 hidden text-center text-xs text-white/60 sm:block">
+            Your part plays in front, with the other voices quietly behind it.
           </p>
         )}
       </div>

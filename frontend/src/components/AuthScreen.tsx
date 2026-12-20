@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { signIn, signUp } from "../api";
 import { Field } from "./Field";
+import { Mark } from "./Mark";
 import { Segmented } from "./Segmented";
 
 type Mode = "signin" | "signup";
@@ -35,9 +36,21 @@ export function AuthScreen({ onSignedIn }: { onSignedIn: () => void }) {
   };
 
   return (
-    <div className="mx-auto max-w-md px-4">
-      <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
-        <div className="mb-6 flex justify-center">
+    <div className="mx-auto grid max-w-5xl items-start gap-x-16 gap-y-8 px-4 md:grid-cols-[1fr_24rem] md:pt-6">
+      <div>
+        {/* On a phone the mark is already in the bar just above. */}
+        <Mark entering className="hidden h-20 w-[6.5rem] md:block" />
+        <h2 className="max-w-[14ch] md:mt-5 text-[2.25rem] leading-[1.05] text-slate-900 md:text-[3.25rem]">
+          Learn your part before rehearsal
+        </h2>
+        <p className="mt-4 max-w-[46ch] text-slate-600">
+          Upload a hymn or an anthem, then listen to soprano, alto, tenor or bass on its own, with the
+          rest of the choir quietly behind it.
+        </p>
+      </div>
+
+      <div className="sheet p-5 sm:p-7">
+        <div className="mb-6">
           <Segmented
             label="Sign in or create an account"
             options={MODES}
@@ -101,13 +114,13 @@ export function AuthScreen({ onSignedIn }: { onSignedIn: () => void }) {
           <button
             type="submit"
             disabled={busy}
-            className="w-full rounded-lg bg-indigo-600 px-4 py-2.5 font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+            className="btn-primary w-full"
           >
             {busy ? "One moment…" : mode === "signup" ? "Create account" : "Sign in"}
           </button>
         </form>
 
-        <p className="mt-5 text-center text-xs text-slate-400">
+        <p className="mt-5 text-xs text-slate-500">
           {mode === "signup"
             ? "Your choir director can see your name, phone number, the songs you upload and how long you practise."
             : "Forgotten your password? Ask your choir director for a new one."}

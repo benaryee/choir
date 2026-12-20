@@ -21,12 +21,12 @@ export function SolfaView({ url }: { url: string }) {
     };
   }, [url]);
 
-  if (error) return <p className="p-8 text-center text-red-500">{error}</p>;
+  if (error) return <p className="p-8 text-center text-red-700">{error}</p>;
   if (text === null)
-    return <p className="p-8 text-center text-slate-400">Loading sol-fa…</p>;
+    return <p className="p-8 text-center text-slate-500">Loading the sol-fa…</p>;
 
   return (
-    <pre className="overflow-x-auto whitespace-pre rounded-lg bg-slate-50 p-4 font-mono text-sm leading-7 text-slate-800">
+    <pre className="overflow-x-auto whitespace-pre p-2 font-mono text-sm leading-7 text-slate-900">
       {text}
     </pre>
   );

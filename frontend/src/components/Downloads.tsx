@@ -15,9 +15,9 @@ function DownloadLink({
     <a
       href={href}
       download={filename}
-      className="rounded-full border border-slate-300 bg-white px-3 py-1 text-xs font-medium text-slate-600 hover:border-indigo-400 hover:text-indigo-600"
+      className="inline-flex min-h-[36px] items-center rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:border-slate-900 hover:text-slate-900"
     >
-      ↓ {label}
+      {label}
     </a>
   );
 }
@@ -46,53 +46,57 @@ export function Downloads({ job, sound }: { job: Job; sound: Sound }) {
   const hasPerVoice = voices.some((v) => audio[v] || solfa[v]);
   if (!musicxml_url && !solfa_combined_url && !hasPerVoice) return null;
 
-  return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">
-          Score
-        </span>
-        {musicxml_url && (
-          <DownloadLink
-            href={musicxml_url}
-            label="Stave (MusicXML)"
-            filename={`${song}.musicxml`}
-          />
-        )}
-        {(solfaCombinedPdf || solfa_combined_url) && (
-          <DownloadLink
-            href={(solfaCombinedPdf || solfa_combined_url)!}
-            label="Tonic Sol-fa"
-            filename={solfaFile("all parts", Boolean(solfaCombinedPdf))}
-          />
-        )}
-      </div>
+  const row = "flex flex-wrap items-center gap-2";
+  const heading = "w-full text-sm font-semibold text-slate-900 sm:w-20";
 
-      {hasPerVoice && (
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">
-            Parts
-          </span>
-          {voices.map((voice) => (
-            <span key={voice} className="flex items-center gap-1">
+  return (
+    <details className="group mt-4 border-y border-slate-200">
+      <summary className="flex min-h-[48px] cursor-pointer list-none items-center justify-between font-semibold text-slate-900 [&::-webkit-details-marker]:hidden">
+        Download the tracks and sheets
+        <span aria-hidden="true" className="text-xl leading-none text-slate-500 group-open:hidden">+</span>
+        <span aria-hidden="true" className="hidden text-xl leading-none text-slate-500 group-open:inline">−</span>
+      </summary>
+      <div className="space-y-4 pb-4">
+        <div className={row}>
+          <span className={heading}>Whole score</span>
+          {musicxml_url && (
+            <DownloadLink
+              href={musicxml_url}
+              label="Stave (MusicXML)"
+              filename={`${song}.musicxml`}
+            />
+          )}
+          {(solfaCombinedPdf || solfa_combined_url) && (
+            <DownloadLink
+              href={(solfaCombinedPdf || solfa_combined_url)!}
+              label="Tonic sol-fa"
+              filename={solfaFile("all parts", Boolean(solfaCombinedPdf))}
+            />
+          )}
+        </div>
+
+        {voices.map((voice) =>
+          audio[voice] || solfaPdf[voice] || solfa[voice] ? (
+            <div key={voice} className={row}>
+              <span className={heading}>{VOICE_LABELS[voice]}</span>
               {audio[voice] && (
                 <DownloadLink
                   href={audio[voice]!}
-                  label={`${VOICE_LABELS[voice]} MP3`}
+                  label="Sound (MP3)"
                   filename={`${song} - ${VOICE_LABELS[voice]}${soundTag}.mp3`}
                 />
               )}
               {(solfaPdf[voice] || solfa[voice]) && (
                 <DownloadLink
                   href={(solfaPdf[voice] || solfa[voice])!}
-                  label={`${VOICE_LABELS[voice]} Sol-fa`}
+                  label="Sol-fa sheet"
                   filename={solfaFile(VOICE_LABELS[voice], Boolean(solfaPdf[voice]))}
                 />
               )}
-            </span>
-          ))}
-        </div>
-      )}
-    </div>
+            </div>
+          ) : null
+        )}
+      </div>
+    </details>
   );
 }

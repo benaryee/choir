@@ -20,6 +20,11 @@ export default {
           full: "#d97706",
         },
       },
+      fontFamily: {
+        sans: "var(--font-body)",
+        display: "var(--font-display)",
+        mono: ['"Atkinson Hyperlegible Mono Variable"', "ui-monospace", "Menlo", "monospace"],
+      },
       borderRadius: {
         md: "var(--radius-md)",
         lg: "var(--radius-lg)",

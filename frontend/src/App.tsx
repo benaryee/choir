@@ -10,13 +10,23 @@ import { navigate, usePath } from "./lib/router";
 import type { Me } from "./types";
 
 /** The page a signed-in person is on, from the address. */
-function Page({ path, me, refresh }: { path: string; me: Me; refresh: () => void }) {
+function Page({
+  path,
+  me,
+  refresh,
+  onSignOut,
+}: {
+  path: string;
+  me: Me;
+  refresh: () => void;
+  onSignOut: () => void;
+}) {
   const song = path.match(/^\/songs\/([0-9a-f]+)$/);
   if (song) return <SongScreen jobId={song[1]} />;
   if (path === "/upload") {
     return <UploadScreen onUploaded={(jobId) => navigate(`/songs/${jobId}`)} />;
   }
-  if (path === "/account") return <AccountScreen user={me.user} />;
+  if (path === "/account") return <AccountScreen user={me.user} onSignOut={onSignOut} />;
   if (path.startsWith("/admin") && me.user.is_admin) {
     return <AdminScreen path={path.slice("/admin".length)} />;
   }
@@ -28,24 +38,22 @@ export default function App() {
   const { me, refresh, signOut } = useSession();
   const path = usePath();
 
+  const leave = async () => {
+    await signOut();
+    navigate("/");
+  };
+
   return (
     <div className="min-h-screen">
-      <TopBar
-        user={me?.user ?? null}
-        path={path}
-        onSignOut={async () => {
-          await signOut();
-          navigate("/");
-        }}
-      />
+      <TopBar user={me?.user ?? null} path={path} onSignOut={leave} />
 
-      <main className="py-10">
+      <main className="py-8 sm:py-12">
         {me === undefined ? (
-          <p className="text-center text-slate-400">Loading…</p>
+          <p className="text-center text-slate-500">Loading…</p>
         ) : me === null ? (
           <AuthScreen onSignedIn={refresh} />
         ) : (
-          <Page path={path} me={me} refresh={refresh} />
+          <Page path={path} me={me} refresh={refresh} onSignOut={leave} />
         )}
       </main>
     </div>

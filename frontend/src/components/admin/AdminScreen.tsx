@@ -32,7 +32,7 @@ function useLoaded<T>(load: () => Promise<T>) {
 
 function Waiting({ error }: { error: string | null }) {
   return (
-    <p className={`p-8 text-center text-sm ${error ? "text-red-500" : "text-slate-400"}`}>
+    <p className={`p-8 text-center text-sm ${error ? "text-red-700" : "text-slate-500"}`}>
       {error ?? "Loading…"}
     </p>
   );
@@ -50,7 +50,7 @@ export function AdminScreen({ path }: { path: string }) {
   return (
     <div className="mx-auto max-w-5xl px-4">
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-xl font-semibold text-slate-800">Admin portal</h2>
+        <h2 className="text-[2rem] leading-[1.1] text-slate-900">Admin</h2>
         <Segmented
           label="Section"
           options={TABS}
@@ -68,8 +68,8 @@ export function AdminScreen({ path }: { path: string }) {
 function Stat({ label, value, note }: { label: string; value: string | number; note?: string }) {
   return (
     <Card className="p-4">
-      <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">{label}</p>
-      <p className="mt-1 text-2xl font-semibold text-slate-800">{value}</p>
+      <p className="text-sm font-semibold text-slate-600">{label}</p>
+      <p className="mt-1 font-display text-2xl font-bold text-slate-900">{value}</p>
       {note && <p className="text-xs text-slate-500">{note}</p>}
     </Card>
   );
@@ -84,7 +84,7 @@ function describe(item: Activity): string {
   }
   const part = item.voice ? VOICE_LABELS[item.voice] : "";
   const sound = item.sound ? SOUND_LABELS[item.sound].toLowerCase() : "";
-  return `practised “${songTitle(item.detail)}” — ${part}, ${sound}, ${duration(item.seconds ?? 0)} that day`;
+  return `practised “${songTitle(item.detail)}” (${part}, ${sound}) for ${duration(item.seconds ?? 0)} that day`;
 }
 
 function Overview() {
@@ -98,7 +98,7 @@ function Overview() {
         <Stat
           label="Practice time"
           value={duration(data.practice_week_seconds)}
-          note={`in 7 days · ${duration(data.practice_total_seconds)} in all`}
+          note={`in 7 days, ${duration(data.practice_total_seconds)} in all`}
         />
         <Stat label="Songs" value={data.songs} note={`${data.songs_week} uploaded in 7 days`} />
       </div>
@@ -113,7 +113,7 @@ function Overview() {
                 <span className="text-slate-700">
                   <span className="font-medium text-slate-900">{item.who}</span> {describe(item)}
                 </span>
-                <span className="text-xs text-slate-400">{when(item.at)}</span>
+                <span className="text-xs text-slate-500">{when(item.at)}</span>
               </li>
             ))}
           </ul>
@@ -129,7 +129,7 @@ function People() {
   return (
     <Card className="overflow-x-auto">
       <table className="w-full text-left text-sm">
-        <thead className="border-b border-slate-100 text-xs uppercase tracking-wide text-slate-400">
+        <thead className="border-b border-slate-200 text-xs text-slate-600">
           <tr>
             {["Name", "Phone", "Code", "Joined", "Last seen", "Songs", "Practice, 7 days", "Practice, all"].map(
               (heading) => (
@@ -149,7 +149,7 @@ function People() {
             >
               <td className="whitespace-nowrap px-4 py-2.5 font-medium text-slate-800">
                 {user.name}
-                {user.is_admin && <span className="ml-2 text-xs font-normal text-indigo-600">admin</span>}
+                {user.is_admin && <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-xs font-normal text-slate-600">admin</span>}
                 {!user.is_active && <span className="ml-2 text-xs font-normal text-red-600">off</span>}
               </td>
               <td className="whitespace-nowrap px-4 py-2.5 text-slate-600">{user.phone}</td>
