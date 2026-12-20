@@ -16,6 +16,18 @@ class Settings(BaseSettings):
     data_dir: Path = Path("./data")
     public_base_url: str = "http://localhost:8000"
 
+    # Accounts
+    # The codes a person may sign up with, separated by commas. One is needed
+    # to create an account; which one was used is kept with the account, so a
+    # code doubles as "who brought this person in".
+    signup_codes: str = "VBCI-DOM"
+    # A phone number typed without a country code is taken to be from here.
+    default_country_code: str = "233"
+    session_days: int = 30
+    # Send the session cookie over HTTPS only. Turn on once the app is served
+    # over HTTPS; left on with plain HTTP, nobody could stay signed in.
+    cookie_secure: bool = False
+
     # Job queue
     use_celery: bool = False
     celery_broker_url: str = "redis://localhost:6379/0"
@@ -75,6 +87,10 @@ class Settings(BaseSettings):
     # Pages quieter than this estimated noise level skip denoising entirely.
     # Digital PDFs measure ~0; scans land well above it.
     denoise_noise_threshold: float = 1.5
+
+    @property
+    def database_path(self) -> Path:
+        return self.data_dir / "choir.db"
 
     @property
     def uploads_dir(self) -> Path:

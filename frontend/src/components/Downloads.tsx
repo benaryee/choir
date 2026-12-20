@@ -1,4 +1,5 @@
 import { SINGLE_VOICES, SOUND_LABELS, VOICE_LABELS } from "../types";
+import { songTitle } from "../lib/format";
 import type { Job, Sound } from "../types";
 
 function DownloadLink({
@@ -38,7 +39,7 @@ export function Downloads({ job, sound }: { job: Job; sound: Sound }) {
   // Saved files carry the song's name, so parts of different songs can be
   // told apart on a phone. Sol-fa comes as a PDF sheet, which any phone
   // opens; where a sheet could not be written the plain text stands in.
-  const song = job.filename.replace(/\.[^.]+$/, "").trim() || "score";
+  const song = songTitle(job.filename);
   const solfaFile = (what: string, pdf: boolean) =>
     `${song} - ${what} sol-fa.${pdf ? "pdf" : "txt"}`;
 

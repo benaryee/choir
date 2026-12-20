@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { fetchJob } from "../api";
+import { ApiError, fetchJob } from "../api";
 import type { Job } from "../types";
 
 const TERMINAL = new Set(["succeeded", "failed"]);
@@ -32,8 +32,11 @@ export function useJobStatus(jobId: string | null) {
         }
       } catch (e) {
         if (cancelled) return;
-        setError((e as Error).message);
-        timer.current = window.setTimeout(poll, POLL_MS * 2);
+        // A song that is not there (or not this person's) will not appear by
+        // asking again; anything else is likely a dropped connection.
+        const gone = e instanceof ApiError && (e.status === 404 || e.status === 401);
+        setError(gone ? "This song could not be found." : (e as Error).message);
+        if (!gone) timer.current = window.setTimeout(poll, POLL_MS * 2);
       }
     };
 

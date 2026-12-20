@@ -102,6 +102,7 @@ class JobResult(BaseModel):
 
 class Job(BaseModel):
     id: str
+    user_id: Optional[int] = None  # whose song this is
     status: JobStatus = JobStatus.QUEUED
     stage: Stage = Stage.UPLOADING
     progress: float = 0.0  # 0..1 within current stage
@@ -133,3 +134,73 @@ class PartCorrection(BaseModel):
 
 class CorrectionRequest(BaseModel):
     corrections: list[PartCorrection]
+
+
+class User(BaseModel):
+    """An account, as the person themselves and the admin portal see it."""
+
+    id: int
+    name: str
+    phone: str
+    is_admin: bool = False
+    is_active: bool = True
+    signup_code: str = ""
+    created_at: float = 0.0
+    last_seen_at: Optional[float] = None
+
+
+class SignupRequest(BaseModel):
+    name: str
+    phone: str
+    password: str
+    code: str
+
+
+class LoginRequest(BaseModel):
+    phone: str
+    password: str
+
+
+class PasswordChange(BaseModel):
+    current: str
+    new: str
+
+
+class PracticeReport(BaseModel):
+    """Time just spent listening to one part of a song."""
+
+    voice: VoicePart
+    sound: str
+    seconds: float
+
+
+class JobSummary(BaseModel):
+    """A song as a list shows it."""
+
+    id: str
+    filename: str
+    status: JobStatus
+    stage: Stage
+    created_at: float
+    omr_method: Optional[OmrMethod] = None
+    page_count: int = 0
+    error: Optional[str] = None
+    owner: Optional[str] = None  # filled in for the admin portal only
+
+    @classmethod
+    def of(cls, job: Job, owner: Optional[str] = None) -> "JobSummary":
+        return cls(
+            id=job.id,
+            filename=job.filename,
+            status=job.status,
+            stage=job.stage,
+            created_at=job.created_at,
+            omr_method=job.omr_method,
+            page_count=job.page_count,
+            error=job.error,
+            owner=owner,
+        )
+
+
+class ActiveChange(BaseModel):
+    active: bool

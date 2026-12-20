@@ -1,9 +1,16 @@
 """ChoirParts FastAPI application.
 
+Everything but the health check needs a signed-in person (see ``auth``), and
+a song and its files are for the person who uploaded it and the admins.
+
 Endpoints:
+    /api/auth/*                      - sign up, in and out (``auth``).
+    /api/admin/*                     - the admin portal (``admin``).
     POST /api/upload                 - accept a score (PDF, image or sol-fa text), enqueue the pipeline.
+    GET  /api/jobs                   - the signed-in person's songs.
     GET  /api/jobs/{job_id}          - poll job status / stage / results.
     POST /api/jobs/{job_id}/corrections - submit manual voice-label fixes.
+    POST /api/jobs/{job_id}/practice - add time just spent listening to a part.
     GET  /files/{key}                - serve artefacts kept on local storage.
 """
 from __future__ import annotations
@@ -14,11 +21,12 @@ import uuid
 from pathlib import Path, PurePosixPath
 from typing import Iterator
 
-from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response, StreamingResponse
 
-from . import __version__
+from . import __version__, admin, auth, practice
+from .auth import current_user
 from .config import get_settings
 from .jobs import get_job_store
 from .models import (
@@ -26,23 +34,30 @@ from .models import (
     CorrectionRequest,
     Job,
     JobStatus,
+    JobSummary,
+    PracticeReport,
     Stage,
     UploadResponse,
+    User,
 )
+from .pipeline.synth import SOUNDS
 from .queue import enqueue, enqueue_resume
 from .storage import LocalStorage, get_storage
 
 settings = get_settings()
 
 app = FastAPI(title="ChoirParts API", version=__version__)
-# The page is normally served from the same address as the API. This lets a
-# frontend hosted elsewhere call it too; nothing here uses cookies.
+# Other sites may read the health check. They cannot act as a signed-in
+# person: credentials are not allowed across sites, and the session cookie is
+# not sent with another site's requests in the first place.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.include_router(auth.router)
+app.include_router(admin.router)
 
 ALLOWED_SUFFIXES = {
     ".pdf", ".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp",
@@ -65,8 +80,22 @@ def health() -> dict:
     return {"status": "ok", "stages": [s.value for s in STAGE_ORDER]}
 
 
+def _job_for(job_id: str, user: User) -> Job:
+    """A song the person may see: their own, or any song for an admin.
+
+    Someone else's song is reported as missing, not as forbidden, so ids
+    cannot be probed.
+    """
+    job = get_job_store().get(job_id)
+    if job is None or not (user.is_admin or job.user_id == user.id):
+        raise HTTPException(status_code=404, detail="Job not found")
+    return job
+
+
 @app.post("/api/upload", response_model=UploadResponse)
-def upload(file: UploadFile = File(...)) -> UploadResponse:
+def upload(
+    file: UploadFile = File(...), user: User = Depends(current_user)
+) -> UploadResponse:
     filename = _safe_filename(file.filename)
     suffix = Path(filename).suffix.lower()
     if suffix not in ALLOWED_SUFFIXES:
@@ -87,6 +116,7 @@ def upload(file: UploadFile = File(...)) -> UploadResponse:
 
     job = Job(
         id=job_id,
+        user_id=user.id,
         status=JobStatus.QUEUED,
         stage=Stage.UPLOADING,
         filename=filename,
@@ -98,20 +128,33 @@ def upload(file: UploadFile = File(...)) -> UploadResponse:
     return UploadResponse(job_id=job_id, status=job.status, stage=job.stage)
 
 
+@app.get("/api/jobs", response_model=list[JobSummary])
+def my_jobs(user: User = Depends(current_user)) -> list[JobSummary]:
+    return [JobSummary.of(job) for job in get_job_store().list_jobs(user.id)]
+
+
 @app.get("/api/jobs/{job_id}", response_model=Job)
-def get_job(job_id: str) -> Job:
-    job = get_job_store().get(job_id)
-    if job is None:
-        raise HTTPException(status_code=404, detail="Job not found")
-    return job
+def get_job(job_id: str, user: User = Depends(current_user)) -> Job:
+    return _job_for(job_id, user)
+
+
+@app.post("/api/jobs/{job_id}/practice")
+def report_practice(
+    job_id: str, body: PracticeReport, user: User = Depends(current_user)
+) -> dict:
+    _job_for(job_id, user)
+    if body.sound not in SOUNDS:
+        raise HTTPException(status_code=400, detail="Unknown sound")
+    practice.record(user.id, job_id, body.voice.value, body.sound, body.seconds)
+    return {"status": "ok"}
 
 
 @app.post("/api/jobs/{job_id}/corrections", response_model=Job)
-def submit_corrections(job_id: str, body: CorrectionRequest) -> Job:
+def submit_corrections(
+    job_id: str, body: CorrectionRequest, user: User = Depends(current_user)
+) -> Job:
     store = get_job_store()
-    job = store.get(job_id)
-    if job is None:
-        raise HTTPException(status_code=404, detail="Job not found")
+    job = _job_for(job_id, user)
     if job.status != JobStatus.NEEDS_REVIEW:
         raise HTTPException(
             status_code=409, detail="Job is not awaiting manual correction"
@@ -165,7 +208,9 @@ def _read_range(path: Path, start: int, length: int) -> Iterator[bytes]:
 
 
 @app.get("/files/{key:path}")
-def serve_file(key: str, request: Request) -> Response:
+def serve_file(key: str, request: Request, user: User = Depends(current_user)) -> Response:
+    # Every stored file sits under its song's id.
+    _job_for(key.split("/", 1)[0], user)
     storage = get_storage()
     if not isinstance(storage, LocalStorage):
         raise HTTPException(status_code=404, detail="File serving disabled for S3 backend")

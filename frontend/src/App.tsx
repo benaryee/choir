@@ -1,76 +1,93 @@
-import { useState } from "react";
+import { AccountScreen } from "./components/AccountScreen";
+import { AuthScreen } from "./components/AuthScreen";
+import { SongScreen } from "./components/SongScreen";
+import { SongsScreen } from "./components/SongsScreen";
 import { UploadScreen } from "./components/UploadScreen";
-import { ProgressBar } from "./components/ProgressBar";
-import { CorrectionScreen } from "./components/CorrectionScreen";
-import { PlayerScreen } from "./components/PlayerScreen";
-import { useJobStatus } from "./hooks/useJobStatus";
+import { AdminScreen } from "./components/admin/AdminScreen";
+import { useSession } from "./hooks/useSession";
+import { navigate, usePath } from "./lib/router";
+import type { Me } from "./types";
+
+function NavLink({ to, path, children }: { to: string; path: string; children: React.ReactNode }) {
+  const here = to === "/" ? path === "/" : path.startsWith(to);
+  return (
+    <a
+      href={to}
+      onClick={(e) => {
+        e.preventDefault();
+        navigate(to);
+      }}
+      aria-current={here ? "page" : undefined}
+      className={[
+        "rounded-md px-2.5 py-1.5 text-sm font-medium",
+        here ? "bg-indigo-50 text-indigo-700" : "text-slate-600 hover:bg-slate-100",
+      ].join(" ")}
+    >
+      {children}
+    </a>
+  );
+}
+
+/** The page a signed-in person is on, from the address. */
+function Page({ path, me, refresh }: { path: string; me: Me; refresh: () => void }) {
+  const song = path.match(/^\/songs\/([0-9a-f]+)$/);
+  if (song) return <SongScreen jobId={song[1]} />;
+  if (path === "/upload") {
+    return <UploadScreen onUploaded={(jobId) => navigate(`/songs/${jobId}`)} />;
+  }
+  if (path === "/account") return <AccountScreen user={me.user} />;
+  if (path.startsWith("/admin") && me.user.is_admin) {
+    return <AdminScreen path={path.slice("/admin".length)} />;
+  }
+  // Coming back to the list is when new practice time should show.
+  return <SongsScreen me={me} onShown={refresh} />;
+}
 
 export default function App() {
-  const [jobId, setJobId] = useState<string | null>(null);
-  const { job, error } = useJobStatus(jobId);
-
-  const reset = () => setJobId(null);
+  const { me, refresh, signOut } = useSession();
+  const path = usePath();
 
   return (
     <div className="min-h-screen">
       <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-5xl items-center gap-2 px-4 py-4">
-          <span className="text-2xl">🎵</span>
-          <h1 className="text-lg font-bold text-slate-800">Dominion Classical Choir Practice App</h1>
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">
+          <a
+            href="/"
+            onClick={(e) => {
+              e.preventDefault();
+              navigate("/");
+            }}
+            className="flex items-center gap-2"
+          >
+            <span className="text-2xl">🎵</span>
+            <h1 className="text-lg font-bold text-slate-800">Dominion Classical Choir Practice App</h1>
+          </a>
+          {me && (
+            <nav className="flex flex-wrap items-center gap-1">
+              <NavLink to="/" path={path}>My songs</NavLink>
+              {me.user.is_admin && <NavLink to="/admin" path={path}>Admin</NavLink>}
+              <NavLink to="/account" path={path}>{me.user.name.split(" ")[0]}</NavLink>
+              <button
+                onClick={async () => {
+                  await signOut();
+                  navigate("/");
+                }}
+                className="rounded-md px-2.5 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100"
+              >
+                Sign out
+              </button>
+            </nav>
+          )}
         </div>
       </header>
 
       <main className="py-10">
-        {!jobId && <UploadScreen onUploaded={setJobId} />}
-
-        {jobId && job && job.status === "needs_review" && (
-          <CorrectionScreen job={job} />
-        )}
-
-        {jobId && job && job.status === "succeeded" && (
-          <PlayerScreen key={job.id} job={job} onReset={reset} />
-        )}
-
-        {jobId &&
-          job &&
-          (job.status === "queued" || job.status === "running") && (
-            <div className="mx-auto max-w-2xl px-4">
-              <div className="rounded-xl border border-slate-200 bg-white p-8 shadow-sm">
-                <h2 className="mb-6 text-center text-lg font-semibold text-slate-700">
-                  Processing “{job.filename}”
-                </h2>
-                <ProgressBar job={job} />
-              </div>
-            </div>
-          )}
-
-        {jobId && job && job.status === "failed" && (
-          <div className="mx-auto max-w-2xl px-4">
-            <div className="rounded-xl border border-red-200 bg-red-50 p-6">
-              <h2 className="font-semibold text-red-700">
-                We could not turn “{job.filename}” into practice tracks
-              </h2>
-              {job.error && (
-                <p className="mt-2 whitespace-pre-wrap break-words text-sm text-red-600">
-                  {job.error}
-                </p>
-              )}
-              <button
-                onClick={reset}
-                className="mt-4 rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700"
-              >
-                Try another file
-              </button>
-            </div>
-          </div>
-        )}
-
-        {jobId && !job && (
-          <p className="text-center text-slate-400">Loading job…</p>
-        )}
-
-        {error && !job && (
-          <p className="mt-4 text-center text-sm text-red-500">{error}</p>
+        {me === undefined ? (
+          <p className="text-center text-slate-400">Loading…</p>
+        ) : me === null ? (
+          <AuthScreen onSignedIn={refresh} />
+        ) : (
+          <Page path={path} me={me} refresh={refresh} />
         )}
       </main>
     </div>

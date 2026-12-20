@@ -8,9 +8,8 @@
 # service with a disk is the simplest thing that works for a low-traffic
 # practice app; switch to the worker+Redis+S3 shape later if load needs it.
 #
-# Job state (InMemoryJobStore) lives in process memory and is lost on
-# restart/redeploy - acceptable here since jobs are short-lived and re-run
-# on re-upload.
+# Accounts, songs and practice time live in a SQLite file on the disk
+# (/data/choir.db), so they survive a restart or redeploy.
 #
 # Disks require a paid instance type (not available on Render's free tier).
 # To deploy: Render dashboard -> New -> Blueprint -> select this repo.

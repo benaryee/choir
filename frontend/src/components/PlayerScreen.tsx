@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fetchText } from "../api";
+import { usePracticeLog } from "../hooks/usePracticeLog";
 import { SPEEDS, usePracticePlayer } from "../hooks/usePracticePlayer";
 import { clock, writtenLength } from "../lib/timeline";
 import { PartSelector } from "./PartSelector";
@@ -43,6 +44,7 @@ export function PlayerScreen({ job, onReset }: { job: Job; onReset: () => void }
 
   const player = usePracticePlayer(job.result);
   const { hasAudio, isPlaying, active, sound, rate, time } = player;
+  usePracticeLog(job.id, active, sound, isPlaying);
 
   // Map each voice -> its part/staff index, derived from detected parts.
   const voicePartIndex = useMemo(() => {

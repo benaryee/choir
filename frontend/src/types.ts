@@ -117,3 +117,84 @@ export interface UploadResponse {
   status: JobStatus;
   stage: Stage;
 }
+
+// --- accounts ---------------------------------------------------------------
+
+export interface User {
+  id: number;
+  name: string;
+  phone: string;
+  is_admin: boolean;
+  is_active: boolean;
+  signup_code: string;
+  created_at: number;
+  last_seen_at: number | null;
+}
+
+// Seconds spent listening: in the last seven days, and ever.
+export interface PracticeTotals {
+  week_seconds: number;
+  total_seconds: number;
+}
+
+export interface Me {
+  user: User;
+  practice: PracticeTotals;
+}
+
+// A song as a list shows it.
+export interface JobSummary {
+  id: string;
+  filename: string;
+  status: JobStatus;
+  stage: Stage;
+  created_at: number;
+  omr_method: string | null;
+  page_count: number;
+  error: string | null;
+  owner: string | null; // filled in for the admin portal only
+}
+
+// --- admin portal -----------------------------------------------------------
+
+export interface AdminPerson extends PracticeTotals {
+  user: User;
+  songs: number;
+}
+
+export interface Activity {
+  at: number;
+  who: string;
+  what: "joined" | "uploaded" | "practised";
+  detail: string; // the signup code, or the song
+  job_id?: string;
+  status?: JobStatus;
+  voice?: Voice;
+  sound?: Sound;
+  seconds?: number;
+}
+
+export interface AdminOverview {
+  members: number;
+  new_members_week: number;
+  active_week: number;
+  songs: number;
+  songs_week: number;
+  practice_week_seconds: number;
+  practice_total_seconds: number;
+  activity: Activity[];
+}
+
+export interface AdminPersonDetail {
+  user: User;
+  practice: PracticeTotals;
+  songs: JobSummary[];
+  practised: {
+    job_id: string;
+    song: string;
+    voice: Voice;
+    sound: Sound;
+    seconds: number;
+    last_day: string;
+  }[];
+}
