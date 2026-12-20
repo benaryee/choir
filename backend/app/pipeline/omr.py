@@ -29,6 +29,7 @@ from ..models import OmrMethod
 from . import solfa as solfa_mod
 from .claude_vision import read_pages
 from .closed_score import normalise_closed_score
+from .voice_repair import repair_voices
 from .sample import sample_satb_musicxml
 from .solfa_vision import transcribe_solfa_pages
 
@@ -270,6 +271,7 @@ def run_claude_vision(image_paths: list[Path], settings: Settings) -> OmrResult 
 def _finalise(result: OmrResult) -> OmrResult:
     """Repairs a staff-notation read needs before its parts are pulled apart."""
     musicxml = normalise_closed_score(_expand_multi_measure_rests(result.musicxml))
+    musicxml = repair_voices(musicxml)
     # ElementTree drops the XML declaration whenever a repair rewrites the
     # score, and the score viewer in the browser refuses a document without it.
     if not musicxml.lstrip().startswith("<?xml"):

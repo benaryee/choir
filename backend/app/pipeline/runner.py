@@ -343,9 +343,10 @@ def _apply_overrides(
     """Re-extract parts honouring user-confirmed ``part_id -> voice`` mapping."""
     from music21 import converter, midi
 
-    from .parts import ExtractedParts, _apply_choral_timbre, set_timing
+    from .parts import ExtractedParts, _apply_choral_timbre, align_bars, set_timing
 
     score = converter.parseData(musicxml, format="musicxml")
+    align_bars(score)
     parts = list(score.parts) if hasattr(score, "parts") else []
     result = ExtractedParts()
     set_timing(score, parts, result)

@@ -107,6 +107,47 @@ def share_tempo(score, parts: list) -> list[tuple[float, float]]:
     return tempo_map
 
 
+def _bar_content(measure) -> float:
+    return float(max([v.highestTime for v in measure.voices] or [measure.highestTime]))
+
+
+def align_bars(score) -> None:
+    """Start every bar at the same moment in every voice.
+
+    Each voice is laid out from its own notes, so one misread note length
+    makes that voice's bar longer or shorter than everyone else's, and from
+    there to the end it sings ahead of or behind the choir. A bar is as long
+    as the time signature says (or as long as its fullest staff, for a
+    pickup); what a voice has beyond that is cut, and a voice that falls
+    short waits for the barline.
+    """
+    from statistics import median
+
+    staves = list(score.parts) if hasattr(score, "parts") else []
+    rows = [list(staff.getElementsByClass("Measure")) for staff in staves]
+    if len(rows) < 2 or len({len(row) for row in rows}) != 1:
+        return
+    start = 0.0
+    for bars in zip(*rows):
+        contents = [_bar_content(bar) for bar in bars]
+        nominal = float(bars[0].barDuration.quarterLength) or 4.0
+        if 0 < max(contents) < nominal:
+            length = max(contents)  # a pickup, or a bar cut short by a line end
+        else:
+            # Two bars read as one when a barline was missed on every staff.
+            length = nominal * max(1, round(median(contents) / nominal))
+        for staff, bar, content in zip(staves, bars, contents):
+            if content > length + 1e-6:
+                for item in list(bar.recurse().notesAndRests):
+                    at = float(item.getOffsetInHierarchy(bar))
+                    if at >= length - 1e-6:
+                        item.activeSite.remove(item)
+                    elif at + float(item.quarterLength) > length:
+                        item.quarterLength = length - at
+            staff.setElementOffset(bar, start)
+        start += length
+
+
 def set_timing(score, parts: list, result: ExtractedParts) -> None:
     """Share the tempo between the voices and note where each bar falls."""
     result.tempo_map = share_tempo(score, parts)
@@ -174,6 +215,7 @@ def extract_parts(
 
     out_dir.mkdir(parents=True, exist_ok=True)
     score = converter.parseData(musicxml, format="musicxml")
+    align_bars(score)
     parts = _expand_voices(list(score.parts) if hasattr(score, "parts") else [])
 
     result = ExtractedParts()
