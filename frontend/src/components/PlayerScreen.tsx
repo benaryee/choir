@@ -120,7 +120,15 @@ export function PlayerScreen({ job, onReset }: { job: Job; onReset: () => void }
 
       <div className="sheet p-3 sm:p-4">
         {view === "solfa" && solfaUrl ? (
-          <SolfaView url={solfaUrl} />
+          <SolfaView
+            url={solfaUrl}
+            activeVoice={active}
+            timeline={job.result.timeline}
+            time={time}
+            isPlaying={isPlaying}
+            now={player.now}
+            bottomInset={bottomInset}
+          />
         ) : musicXml ? (
           <ScoreView
             musicXml={musicXml}
