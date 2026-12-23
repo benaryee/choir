@@ -13,6 +13,7 @@ from .config import Settings, get_settings
 
 _CONTENT_TYPES = {
     ".png": "image/png",
+    ".jpg": "image/jpeg",
     ".musicxml": "application/vnd.recordare.musicxml+xml",
     ".xml": "application/xml",
     ".mid": "audio/midi",

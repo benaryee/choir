@@ -8,10 +8,16 @@ frontend can poll progress:
 
 The OMR MusicXML is written to ``output/<job_id>/score.musicxml`` so the job can
 be resumed after the user confirms/fixes voice labels in the correction UI.
+
+Everything the page needs to show the score (the parts, the timeline, the
+sol-fa) is published on entering GENERATING_AUDIO, so a singer is reading the
+music while its sound is still being made.
 """
 from __future__ import annotations
 
 import logging
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
@@ -32,7 +38,7 @@ from ..storage import get_storage
 from . import omr as omr_mod
 from . import solfa as solfa_mod
 from .parts import Voices, extract_parts, read_voices
-from .preprocess import preprocess_upload
+from .preprocess import preprocess_upload, write_thumbnail
 from .solfa_pdf import write_solfa_pdf
 from .synth import SOUNDS, synthesize
 
@@ -133,7 +139,18 @@ def _read_pages(job_id: str, upload_path: Path) -> omr_mod.OmrResult:
         storage.save_file(f"{job_id}/pages/page_{number:03d}.png", page)
         for number, page in enumerate(pages, start=1)
     ]
-    _set(job_id, page_count=len(pages), page_image_urls=page_urls, progress=1.0)
+    thumb_urls = []
+    for number, page in enumerate(pages, start=1):
+        thumb = write_thumbnail(page, page.with_name(f"thumb_{number:03d}.jpg"))
+        if thumb is not None:
+            thumb_urls.append(storage.save_file(f"{job_id}/pages/{thumb.name}", thumb))
+    _set(
+        job_id,
+        page_count=len(pages),
+        page_image_urls=page_urls,
+        page_thumb_urls=thumb_urls,
+        progress=1.0,
+    )
 
     _set(job_id, stage=Stage.READING_SCORE, progress=0.2)
     return omr_mod.run_omr(
@@ -173,21 +190,67 @@ def _render(job_id: str, voice_overrides: dict[str, VoicePart] | None = None) ->
     for path in extracted.musicxml_paths.values():
         storage.save_file(f"{job_id}/parts/{path.name}", path)
 
-    # --- Stage: audio synthesis ---------------------------------------------
-    _set(job_id, stage=Stage.GENERATING_AUDIO, progress=0.1)
-    sounds: dict[str, SoundTracks] = {}
-    for turn, sound in enumerate(SOUNDS):
+    # --- The score, on the page before its sound exists -----------------------
+    solfa = _Solfa.of(job_id, voices)
+    solfa_text_urls = solfa.write_text(out_dir) if solfa else {}
+
+    def score_ready(job: Job):
+        job.result = job.result.model_copy(update=solfa_text_urls)
+        job.result.timeline = Timeline(
+            measures=extracted.measure_offsets,
+            tempo=extracted.tempo_map,
+            length=extracted.length,
+        )
+        job.detected_parts = voices.detected
+        job.stage = Stage.GENERATING_AUDIO
+        job.progress = 0.1
+    job = get_job_store().update(job_id, score_ready)
+
+    # --- Stage: audio synthesis, and the sol-fa sheets beside it --------------
+    title = Path(job.filename).stem.strip() if job and job.filename else ""
+    with ThreadPoolExecutor(max_workers=1) as side:
+        sheets = side.submit(solfa.write_sheets, out_dir, title or "Score") if solfa else None
+        sounds = _render_sounds(job_id, extracted.midi_paths, out_dir)
+        sheet_urls = sheets.result() if sheets else {}
+
+    def finalize(job: Job):
+        job.result = job.result.model_copy(update=sheet_urls)
+        job.result.sounds = sounds
+        job.stage = Stage.READY
+        job.status = JobStatus.SUCCEEDED
+        job.progress = 1.0
+    get_job_store().update(job_id, finalize)
+
+
+def _render_sounds(
+    job_id: str, midi_paths: dict[VoicePart, Path], out_dir: Path
+) -> dict[str, SoundTracks]:
+    """Render the piece in every sound on offer, all of them at once.
+
+    Each sound is its own run of FluidSynth and ffmpeg processes, so two
+    sounds side by side take about as long as the slower one alone.
+    """
+    settings = get_settings()
+    storage = get_storage()
+    heard = dict.fromkeys(SOUNDS, 0.0)
+    lock = threading.Lock()
+
+    def progress(sound: str, fraction: float) -> None:
+        with lock:
+            heard[sound] = fraction
+            overall = sum(heard.values()) / len(heard)
+        _set(job_id, progress=0.1 + 0.9 * overall)
+
+    def render(sound: str) -> SoundTracks:
         folder = f"audio/{sound}"
         rendered = synthesize(
-            extracted.midi_paths,
+            midi_paths,
             out_dir / folder,
             settings,
-            progress_cb=lambda pct, turn=turn: _set(
-                job_id, progress=0.1 + 0.9 * (turn + pct) / len(SOUNDS)
-            ),
+            progress_cb=lambda fraction: progress(sound, fraction),
             sound=sound,
         )
-        tracks = SoundTracks(
+        return SoundTracks(
             solo={
                 voice.value: storage.save_file(f"{job_id}/{folder}/{mp3.name}", mp3)
                 for voice, mp3 in rendered.solo.items()
@@ -197,75 +260,74 @@ def _render(job_id: str, voice_overrides: dict[str, VoicePart] | None = None) ->
                 for voice, mp3 in rendered.practice.items()
             },
         )
-        if tracks.solo:
-            sounds[sound] = tracks
 
-    # --- Tonic sol-fa generation --------------------------------------------
-    job = get_job_store().get(job_id)
-    title = Path(job.filename).stem.strip() if job and job.filename else ""
-    solfa_urls = _write_solfa(job_id, voices, title or "Score", out_dir)
-
-    def finalize(job: Job):
-        job.result = job.result.model_copy(update=solfa_urls)
-        job.result.sounds = sounds
-        job.result.timeline = Timeline(
-            measures=extracted.measure_offsets,
-            tempo=extracted.tempo_map,
-            length=extracted.length,
-        )
-        job.detected_parts = voices.detected
-        job.stage = Stage.READY
-        job.status = JobStatus.SUCCEEDED
-        job.progress = 1.0
-    get_job_store().update(job_id, finalize)
+    with ThreadPoolExecutor(max_workers=len(SOUNDS)) as pool:
+        tracks = dict(zip(SOUNDS, pool.map(render, SOUNDS)))
+    return {sound: made for sound, made in tracks.items() if made.solo}
 
 
-def _write_solfa(job_id: str, voices: Voices, title: str, out_dir: Path) -> dict:
-    """Write the piece as tonic sol-fa, per voice and all together.
+class _Solfa:
+    """The piece as tonic sol-fa: the text the page shows, and printable sheets.
 
-    Returns the ``JobResult`` fields that point at what was written. Sol-fa is
-    an extra: whatever cannot be written is left out, and the job still succeeds.
+    Sol-fa is an extra: whatever cannot be written is left out, and the job
+    still succeeds. Each ``write_*`` returns the ``JobResult`` fields that
+    point at what it wrote.
     """
-    storage = get_storage()
-    try:
-        by_voice, key_name = solfa_mod.score_to_solfa(voices)
-    except Exception:  # noqa: BLE001
-        logger.exception("Could not write the sol-fa for job %s", job_id)
-        return {}
-    if not by_voice:
-        return {}
 
-    solfa_dir = out_dir / "solfa"
-    solfa_dir.mkdir(parents=True, exist_ok=True)
+    def __init__(self, job_id: str, by_voice: dict[VoicePart, str], key_name: str):
+        self.job_id = job_id
+        self.by_voice = by_voice
+        self.key_name = key_name
 
-    def keep(path: Path) -> str:
-        return storage.save_file(f"{job_id}/solfa/{path.name}", path)
+    @classmethod
+    def of(cls, job_id: str, voices: Voices) -> "_Solfa | None":
+        try:
+            by_voice, key_name = solfa_mod.score_to_solfa(voices)
+        except Exception:  # noqa: BLE001
+            logger.exception("Could not write the sol-fa for job %s", job_id)
+            return None
+        return cls(job_id, by_voice, key_name) if by_voice else None
 
-    # As text, which the sol-fa view on the page reads.
-    text_urls: dict[str, str] = {}
-    for voice, text in by_voice.items():
-        path = solfa_dir / f"part_{voice.value}.solfa"
-        path.write_text(f"key: {key_name}\n\n{voice.value}: {text}\n", encoding="utf-8")
-        text_urls[voice.value] = keep(path)
-    combined_path = solfa_dir / "score.solfa"
-    combined_path.write_text(
-        solfa_mod.combined_solfa_text(by_voice, key_name), encoding="utf-8"
-    )
-    urls: dict = {"solfa": text_urls, "solfa_combined_url": keep(combined_path)}
+    def _keep(self, path: Path) -> str:
+        return get_storage().save_file(f"{self.job_id}/solfa/{path.name}", path)
 
-    # And as sheets a phone can open.
-    try:
-        sheet_urls: dict[str, str] = {}
-        for voice, text in by_voice.items():
-            path = solfa_dir / f"part_{voice.value}.pdf"
-            write_solfa_pdf(path, title, key_name, {"": text}, part=voice.value.capitalize())
-            sheet_urls[voice.value] = keep(path)
-        sheet_path = solfa_dir / "score.pdf"
-        write_solfa_pdf(
-            sheet_path, title, key_name,
-            {voice.value[0].upper(): by_voice[voice] for voice in SATB if voice in by_voice},
+    def write_text(self, out_dir: Path) -> dict:
+        """As text, which the sol-fa view on the page reads."""
+        solfa_dir = out_dir / "solfa"
+        solfa_dir.mkdir(parents=True, exist_ok=True)
+        text_urls: dict[str, str] = {}
+        for voice, text in self.by_voice.items():
+            path = solfa_dir / f"part_{voice.value}.solfa"
+            path.write_text(
+                f"key: {self.key_name}\n\n{voice.value}: {text}\n", encoding="utf-8"
+            )
+            text_urls[voice.value] = self._keep(path)
+        combined_path = solfa_dir / "score.solfa"
+        combined_path.write_text(
+            solfa_mod.combined_solfa_text(self.by_voice, self.key_name), encoding="utf-8"
         )
-        urls.update(solfa_pdf=sheet_urls, solfa_combined_pdf_url=keep(sheet_path))
-    except Exception:  # noqa: BLE001 - the text downloads still work without the sheets
-        logger.exception("Could not write the sol-fa sheets for job %s", job_id)
-    return urls
+        return {"solfa": text_urls, "solfa_combined_url": self._keep(combined_path)}
+
+    def write_sheets(self, out_dir: Path, title: str) -> dict:
+        """As sheets a phone can open."""
+        solfa_dir = out_dir / "solfa"
+        try:
+            sheet_urls: dict[str, str] = {}
+            for voice, text in self.by_voice.items():
+                path = solfa_dir / f"part_{voice.value}.pdf"
+                write_solfa_pdf(
+                    path, title, self.key_name, {"": text}, part=voice.value.capitalize()
+                )
+                sheet_urls[voice.value] = self._keep(path)
+            sheet_path = solfa_dir / "score.pdf"
+            write_solfa_pdf(
+                sheet_path, title, self.key_name,
+                {
+                    voice.value[0].upper(): self.by_voice[voice]
+                    for voice in SATB if voice in self.by_voice
+                },
+            )
+            return {"solfa_pdf": sheet_urls, "solfa_combined_pdf_url": self._keep(sheet_path)}
+        except Exception:  # noqa: BLE001 - the text downloads still work without the sheets
+            logger.exception("Could not write the sol-fa sheets for job %s", self.job_id)
+            return {}

@@ -1,4 +1,5 @@
 import { CorrectionScreen } from "./CorrectionScreen";
+import { PagesBeingRead } from "./PagesBeingRead";
 import { PlayerScreen } from "./PlayerScreen";
 import { ProgressBar } from "./ProgressBar";
 import { useJobStatus } from "../hooks/useJobStatus";
@@ -29,7 +30,14 @@ export function SongScreen({ jobId }: { jobId: string }) {
 
   if (job.status === "needs_review") return <CorrectionScreen job={job} />;
 
-  if (job.status === "succeeded") {
+  // The score is on the page as soon as it has been read; its sound follows
+  // a few seconds later, and the player waits for it.
+  const scoreReady =
+    job.status === "running" &&
+    job.stage === "generating_audio" &&
+    job.result.timeline !== null &&
+    job.result.musicxml_url !== null;
+  if (job.status === "succeeded" || scoreReady) {
     return <PlayerScreen key={job.id} job={job} onReset={() => navigate("/upload")} />;
   }
 
@@ -56,6 +64,14 @@ export function SongScreen({ jobId }: { jobId: string }) {
     );
   }
 
+  // While pages are read, the stage's progress runs from 0.2 to 1 as they finish.
+  const thumbs = job.page_thumb_urls ?? [];
+  const reading = job.stage === "reading_score";
+  const pagesRead = Math.max(
+    0,
+    Math.min(thumbs.length, Math.floor(((job.progress - 0.2) / 0.8) * thumbs.length + 1e-6))
+  );
+
   return (
     <div className="mx-auto max-w-2xl px-4">
       <h2 className="text-[2rem] leading-[1.1] text-slate-900">{songTitle(job.filename)}</h2>
@@ -64,6 +80,7 @@ export function SongScreen({ jobId }: { jobId: string }) {
         under My songs.
       </p>
       <div className="sheet mt-6 p-5 sm:p-6">
+        <PagesBeingRead thumbs={thumbs} done={pagesRead} reading={reading} />
         <ProgressBar job={job} />
       </div>
     </div>

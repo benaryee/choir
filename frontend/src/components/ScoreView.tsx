@@ -39,7 +39,8 @@ interface Step {
 
 /**
  * Renders the extracted MusicXML with OpenSheetMusicDisplay, colours the
- * notes of the active voice part, and keeps a marker on the note being played.
+ * notes of the active voice part, and runs a line of light through the notes
+ * as they are played, in the colour of the part being practised.
  * ``voicePartIndex`` maps a voice onto its index among the ``partCount``
  * detected parts: one per staff in an open score, two per staff (upper voice
  * first) in a hymnal-style closed score.
@@ -116,14 +117,23 @@ export function ScoreView({
       const newLine = !before || before.top !== step.top;
       atRef.current = low;
 
-      if (moved) {
-        // Glide along a line of music, jump between lines.
-        marker.style.transition = newLine ? "none" : "transform 90ms linear";
-        marker.style.display = "block";
-        marker.style.width = `${step.width}px`;
-        marker.style.height = `${step.height + 2 * MARKER_PAD}px`;
-        marker.style.transform = `translate(${step.left}px, ${step.top - MARKER_PAD}px)`;
+      // The line leaves a note as it sounds and reaches the next as that one
+      // sounds, gliding between them; at the end of a line of music it runs
+      // out to the note's edge and starts again on the line below.
+      const next = steps[low + 1];
+      const from = step.left + step.width / 2;
+      let x = from;
+      if (next && next.time > step.time) {
+        const through = Math.max(
+          0,
+          Math.min(1, (seconds + MARKER_LEAD - step.time) / (next.time - step.time))
+        );
+        const to = next.top === step.top ? next.left + next.width / 2 : step.left + step.width;
+        x = from + (to - from) * through;
       }
+      marker.style.display = "block";
+      marker.style.height = `${step.height + 2 * MARKER_PAD}px`;
+      marker.style.transform = `translate(${x}px, ${step.top - MARKER_PAD}px)`;
 
       const show =
         reveal === "now" ||
@@ -259,7 +269,8 @@ export function ScoreView({
         <div
           ref={markerRef}
           aria-hidden="true"
-          className="pointer-events-none absolute left-0 top-0 hidden rounded bg-indigo-500/25 ring-1 ring-indigo-500/40"
+          className="playhead hidden"
+          style={{ "--playhead": VOICE_COLORS[activeVoice] } as React.CSSProperties}
         />
       </div>
     </div>

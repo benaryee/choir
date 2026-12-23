@@ -46,6 +46,14 @@ export function PlayerScreen({ job, onReset }: { job: Job; onReset: () => void }
 
   const player = usePracticePlayer(job.result);
   const { hasAudio, isPlaying, active, sound, rate, time } = player;
+  // The score is shown as soon as it has been read, a little before its
+  // sound exists: until then the deck says so and play has to wait.
+  const preparing = job.status !== "succeeded";
+  // The same timeline arrives afresh with every check on the song while it is
+  // being prepared; what follows the music should only hear of real changes.
+  const timelineKey = JSON.stringify(job.result.timeline);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const timeline = useMemo(() => job.result.timeline, [timelineKey]);
   usePracticeLog(job.id, active, sound, isPlaying);
 
   // Map each voice -> its part/staff index, derived from detected parts.
@@ -73,7 +81,7 @@ export function PlayerScreen({ job, onReset }: { job: Job; onReset: () => void }
 
   // Until the audio has loaded (a phone waits for the first tap on play) the
   // length comes from the written music.
-  const length = player.duration || writtenLength(job.result.timeline);
+  const length = player.duration || writtenLength(timeline);
   // While the handle is being dragged it shows where it is held, and the
   // music jumps there only once it is let go. Browsers disagree about which
   // event ends a drag, so several are listened for and the first one wins.
@@ -123,7 +131,7 @@ export function PlayerScreen({ job, onReset }: { job: Job; onReset: () => void }
           <SolfaView
             url={solfaUrl}
             activeVoice={active}
-            timeline={job.result.timeline}
+            timeline={timeline}
             time={time}
             isPlaying={isPlaying}
             now={player.now}
@@ -135,7 +143,7 @@ export function PlayerScreen({ job, onReset }: { job: Job; onReset: () => void }
             activeVoice={active}
             voicePartIndex={voicePartIndex}
             partCount={job.detected_parts.length}
-            timeline={job.result.timeline}
+            timeline={timeline}
             time={time}
             isPlaying={isPlaying}
             now={player.now}
@@ -273,7 +281,20 @@ export function PlayerScreen({ job, onReset }: { job: Job; onReset: () => void }
           </div>
         </div>
 
-        {!hasAudio && (
+        {!hasAudio && preparing && (
+          <div role="status" className="mt-3">
+            <div className="h-1 overflow-hidden rounded-full bg-white/15">
+              <div
+                className="h-full rounded-full bg-white/80 transition-all duration-700"
+                style={{ width: `${Math.round(Math.max(0.08, job.progress) * 100)}%` }}
+              />
+            </div>
+            <p className="mt-2 text-center text-xs text-white/75">
+              Making the sound. It takes a few seconds; the score is ready to read.
+            </p>
+          </div>
+        )}
+        {!hasAudio && !preparing && (
           <p className="mt-3 text-center text-xs text-white/70">
             This song has no sound yet. You can still read the score.
           </p>

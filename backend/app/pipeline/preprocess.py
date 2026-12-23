@@ -207,6 +207,27 @@ def preprocess_page(src: Path, dest: Path, noise_threshold: float = 1.5) -> Path
     return dest
 
 
+# How wide the small picture of a page is, in pixels: a few to a row on a phone.
+_THUMBNAIL_WIDTH = 320
+
+
+def write_thumbnail(page: Path, dest: Path) -> Path | None:
+    """Write a small JPEG of a cleaned page; None if the page is not a picture.
+
+    The cleaned pages are sized for the reading engine, several megabytes
+    each, which is far too much to send a phone that only wants to show the
+    page while it waits.
+    """
+    image = cv2.imread(str(page), cv2.IMREAD_GRAYSCALE)
+    if image is None:
+        return None
+    scale = _THUMBNAIL_WIDTH / image.shape[1]
+    if scale < 1:
+        image = cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+    cv2.imwrite(str(dest), image, [cv2.IMWRITE_JPEG_QUALITY, 72])
+    return dest
+
+
 def preprocess_upload(
     src_path: Path,
     filename: str,

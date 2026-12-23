@@ -106,6 +106,8 @@ export interface Job {
   omr_confidence: number | null;
   detected_parts: DetectedPart[];
   page_image_urls: string[];
+  // Small pictures of the pages, shown while the song is being read.
+  page_thumb_urls?: string[];
   result: JobResult;
   error: string | null;
   created_at: number;

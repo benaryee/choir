@@ -112,6 +112,8 @@ class Job(BaseModel):
     omr_confidence: Optional[float] = None
     detected_parts: list[DetectedPart] = Field(default_factory=list)
     page_image_urls: list[str] = Field(default_factory=list)
+    # Small pictures of the same pages, for the page to show while it waits.
+    page_thumb_urls: list[str] = Field(default_factory=list)
     result: JobResult = Field(default_factory=JobResult)
     error: Optional[str] = None
     created_at: float = Field(default_factory=time.time)

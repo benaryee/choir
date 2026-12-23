@@ -57,6 +57,19 @@ export function usePracticePlayer(result: JobResult) {
 
   const hasAudio = sounds.length > 0;
 
+  // The score can be on the page before its sound has been made. When the
+  // sounds arrive, go to the one remembered from last time, unless the singer
+  // has already picked one here.
+  const choseRef = useRef(false);
+  useEffect(() => {
+    if (sounds.length === 0) return;
+    const saved = rememberedSound();
+    const wanted = !choseRef.current && saved && sounds.includes(saved) ? saved : sound;
+    const next = sounds.includes(wanted) ? wanted : sounds[0];
+    if (next !== sound) setSoundState(next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sounds.join()]);
+
   const load = useCallback((url: string | undefined, keepPlace: boolean) => {
     const audio = audioRef.current;
     if (!audio || !url || url === loadedRef.current) return;
@@ -152,6 +165,7 @@ export function usePracticePlayer(result: JobResult) {
 
   const selectSound = useCallback(
     (next: Sound) => {
+      choseRef.current = true;
       setSoundState(next);
       try {
         window.localStorage.setItem(SOUND_KEY, next);
@@ -214,10 +228,24 @@ export function usePracticePlayer(result: JobResult) {
   }, [seek]);
 
   /** The position right now, for anything that follows the music closely. */
+  const clockRef = useRef({ audio: -1, seen: 0 });
   const now = useCallback(() => {
     const audio = audioRef.current;
     if (!audio) return 0;
-    return resumeRef.current ? resumeRef.current.at : audio.currentTime;
+    if (resumeRef.current) return resumeRef.current.at;
+    const at = audio.currentTime;
+    if (audio.paused || audio.ended) return at;
+    // A browser moves an audio element's clock in steps, some only a few
+    // times a second. Between steps, count on from the last one, so that a
+    // line following the music glides instead of hopping.
+    const clock = clockRef.current;
+    const seen = performance.now();
+    if (at !== clock.audio) {
+      clock.audio = at;
+      clock.seen = seen;
+      return at;
+    }
+    return at + Math.min(0.25, ((seen - clock.seen) / 1000) * audio.playbackRate);
   }, []);
 
   return {

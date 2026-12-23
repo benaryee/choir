@@ -78,8 +78,9 @@ const barWidth = (bar: string[][]) => bar.reduce((sum, beat) => sum + beatWidth(
 
 /**
  * The whole piece in tonic sol-fa, set out like a sol-fa sheet: the voices
- * one under another, a few bars to a line, with a marker on the beat being
- * played. The chosen voice is shown in its colour.
+ * one under another, a few bars to a line, with a line of light travelling
+ * through the beats as they are played. The chosen voice is shown in its
+ * colour, and so is the line.
  */
 export function SolfaView({
   url,
@@ -140,9 +141,10 @@ export function SolfaView({
 
   const lines = useMemo(() => (piece ? intoLines(piece.bars, room) : []), [piece, room]);
 
-  // When each beat starts, in seconds, in the order the beats are sung. The
-  // bars of the sol-fa are the bars of the score, so they start where the
-  // timeline says; without a matching timeline there is no marker.
+  // When each beat starts, in seconds, in the order the beats are sung, and
+  // last of all when the piece ends. The bars of the sol-fa are the bars of
+  // the score, so they start where the timeline says; without a matching
+  // timeline there is nothing to follow.
   const times = useMemo(() => {
     if (!piece || !timeline || timeline.measures.length !== piece.bars.length) return [];
     const out: number[] = [];
@@ -153,6 +155,7 @@ export function SolfaView({
         out.push(secondsAt(start + ((end - start) * beat) / bar.length, timeline))
       );
     });
+    out.push(secondsAt(timeline.length, timeline));
     return out;
   }, [piece, timeline]);
 
@@ -168,35 +171,61 @@ export function SolfaView({
   }, [piece]);
 
   const beatRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const headRef = useRef<HTMLDivElement>(null);
+  // Where each beat sits on the sheet, measured once per layout.
+  const spotsRef = useRef<{ left: number; top: number; width: number; height: number }[]>([]);
   const atRef = useRef(-1);
   const live = useRef({ times, now, bottomInset });
   live.current = { times, now, bottomInset };
 
-  /** Put the marker on the beat sounding at `seconds`; `reveal` scrolls its line into view. */
+  /**
+   * Put the line where the music is at `seconds`: it leaves the middle of a
+   * beat as the beat starts and reaches the middle of the next as that one
+   * starts. `reveal` scrolls its line of music into view.
+   */
   const placeMarker = (seconds: number, reveal: "line" | "moved" | "now" | "never") => {
+    const head = headRef.current;
     const all = live.current.times;
-    let low = -1;
-    if (all.length > 0) {
-      low = 0;
-      let high = all.length - 1;
-      while (low < high) {
-        const mid = (low + high + 1) >> 1;
-        if (all[mid] <= seconds + MARKER_LEAD) low = mid;
-        else high = mid - 1;
-      }
+    const spots = spotsRef.current;
+    const beats = Math.min(all.length - 1, spots.length);
+    if (!head) return;
+    if (beats <= 0) {
+      head.style.display = "none";
+      beatRefs.current[atRef.current]?.removeAttribute("data-now");
+      atRef.current = -1;
+      return;
     }
-    const before = beatRefs.current[atRef.current];
-    const beat = beatRefs.current[low];
+
+    const at = seconds + MARKER_LEAD;
+    let low = 0;
+    let high = beats - 1;
+    while (low < high) {
+      const mid = (low + high + 1) >> 1;
+      if (all[mid] <= at) low = mid;
+      else high = mid - 1;
+    }
+    const spot = spots[low];
+    const next = low + 1 < beats ? spots[low + 1] : undefined;
+    const span = all[low + 1] - all[low];
+    const through = span > 0 ? Math.max(0, Math.min(1, (at - all[low]) / span)) : 0;
+    const from = spot.left + spot.width / 2;
+    // At the end of a line the line of light runs out to the beat's edge.
+    const to = next && next.top === spot.top ? next.left + next.width / 2 : spot.left + spot.width;
+    head.style.display = "block";
+    head.style.height = `${spot.height}px`;
+    head.style.transform = `translate(${from + (to - from) * through}px, ${spot.top}px)`;
+
+    const before = spots[atRef.current];
     const moved = low !== atRef.current;
     if (moved) {
-      before?.removeAttribute("data-now");
-      beat?.setAttribute("data-now", "");
+      beatRefs.current[atRef.current]?.removeAttribute("data-now");
+      beatRefs.current[low]?.setAttribute("data-now", "");
       atRef.current = low;
     }
-    if (!beat) return;
-    const newLine = !before || before.parentElement?.parentElement !== beat.parentElement?.parentElement;
+    const newLine = !before || before.top !== spot.top;
     const show = reveal === "now" || (reveal === "moved" && moved) || (reveal === "line" && moved && newLine);
-    if (!show) return;
+    const beat = beatRefs.current[low];
+    if (!show || !beat) return;
     const { top, bottom } = beat.getBoundingClientRect();
     const floor = window.innerHeight - live.current.bottomInset() - SCROLL_MARGIN;
     if (top < SCROLL_MARGIN || bottom > floor) {
@@ -204,8 +233,17 @@ export function SolfaView({
     }
   };
 
-  // The lines are laid out again when the width changes; put the marker back.
+  // The lines are laid out again when the width changes: measure where the
+  // beats now sit, and put the line back.
   useLayoutEffect(() => {
+    spotsRef.current = beatRefs.current
+      .slice(0, Math.max(0, times.length - 1))
+      .map((beat) =>
+        beat
+          ? { left: beat.offsetLeft, top: beat.offsetTop, width: beat.offsetWidth, height: beat.offsetHeight }
+          : { left: 0, top: 0, width: 0, height: 0 }
+      );
+    beatRefs.current[atRef.current]?.removeAttribute("data-now");
     atRef.current = -1;
     placeMarker(live.current.now(), "never");
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -239,7 +277,16 @@ export function SolfaView({
     activeVoice === "full" || activeVoice === voice ? VOICE_COLORS[voice] : undefined;
 
   return (
-    <div ref={sheetRef} className="font-mono text-[15px] leading-7 text-slate-900 sm:text-base sm:leading-8">
+    <div
+      ref={sheetRef}
+      className="relative font-mono text-[15px] leading-7 text-slate-900 sm:text-base sm:leading-8"
+    >
+      <div
+        ref={headRef}
+        aria-hidden="true"
+        className="playhead hidden"
+        style={{ "--playhead": VOICE_COLORS[activeVoice] } as React.CSSProperties}
+      />
       <span ref={rulerRef} aria-hidden="true" className="invisible absolute">
         0000000000
       </span>
@@ -272,7 +319,7 @@ export function SolfaView({
                       beatRefs.current[firstBeat[barIndex] + beatIndex] = element;
                     }}
                     style={{ width: `${beatWidth(beat)}ch` }}
-                    className="rounded text-center data-[now]:bg-indigo-500/20 data-[now]:ring-1 data-[now]:ring-indigo-500/40"
+                    className="rounded text-center data-[now]:bg-slate-200/70"
                   >
                     {beat.map((cell, row) => {
                       const voice = piece.voices[row];

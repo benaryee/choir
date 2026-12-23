@@ -155,3 +155,58 @@ h3 {
     @apply rounded-xl border border-slate-200 bg-white;
   }
 }
+
+/* The line that travels through the music as it plays, in the colour of the
+   part being practised (set as --playhead where the line is used). */
+.playhead {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--playhead, rgb(var(--indigo-500)));
+  box-shadow: 0 0 10px 2px color-mix(in srgb, var(--playhead, rgb(var(--indigo-500))) 45%, transparent);
+  pointer-events: none;
+  will-change: transform;
+}
+.playhead::before {
+  content: "";
+  position: absolute;
+  top: -4px;
+  left: -3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background: inherit;
+  box-shadow: inherit;
+}
+
+/* A page being read: a band of light passing down it, over and over. */
+@keyframes page-scan {
+  from {
+    top: -34%;
+  }
+  to {
+    top: 100%;
+  }
+}
+.page-scan {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -34%;
+  height: 34%;
+  border-bottom: 2px solid #d97706;
+  background: linear-gradient(to bottom, rgb(217 119 6 / 0), rgb(217 119 6 / 0.28));
+  box-shadow: 0 4px 12px rgb(217 119 6 / 0.35);
+  animation: page-scan 1.9s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-scan {
+    animation: none;
+    top: 20%;
+  }
+}

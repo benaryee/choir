@@ -5,6 +5,7 @@ Strategy:
        A result with almost no notes (e.g. no staves found) counts as a failure.
     2. Tonic sol-fa: if Audiveris fails or is unsure, Claude checks whether the
        pages are sol-fa and, if so, transcribes them (see ``solfa_vision``).
+       Pages on which no staff can be found skip step 1 and start here.
     3. Fallback: if confidence < ``OMR_CONFIDENCE_THRESHOLD``, ask Claude to read the staves.
     4. If confidence is still below ``OMR_MANUAL_THRESHOLD``, the runner surfaces
        the manual-correction UI.
@@ -34,6 +35,7 @@ from ..models import OmrMethod
 from . import solfa as solfa_mod
 from .claude_vision import read_pages
 from .closed_score import normalise_closed_score
+from .preprocess import staff_interline
 from .voice_repair import repair_voices
 from .sample import sample_satb_musicxml
 from .solfa_vision import transcribe_solfa_pages
@@ -373,6 +375,22 @@ def _finalise(result: OmrResult) -> OmrResult:
     return result
 
 
+# How many pages are looked at to decide whether a score has staves at all.
+_STAFF_CHECK_PAGES = 3
+
+
+def _has_staves(image_paths: list[Path]) -> bool:
+    """True if any of the first few pages shows a five-line staff."""
+    import cv2
+
+    for path in image_paths[:_STAFF_CHECK_PAGES]:
+        gray = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+        # A page that cannot be opened is left for the engines to judge.
+        if gray is None or staff_interline(gray) is not None:
+            return True
+    return False
+
+
 def run_omr(
     image_paths: list[Path],
     settings: Settings,
@@ -383,17 +401,27 @@ def run_omr(
     ``progress_cb`` hears how much of the score has been read, from 0 to 1.
     """
     pages = len(image_paths)
+    # Pages without a single staff are almost always tonic sol-fa, which
+    # Audiveris cannot read at all: ask the sol-fa reader first and spare the
+    # singer the seconds Audiveris would spend finding nothing.
+    solfa_first = not _has_staves(image_paths)
+    if solfa_first:
+        solfa = run_claude_solfa(image_paths, settings)
+        if solfa is not None:
+            return solfa
+
     result = run_audiveris(image_paths, settings, progress_cb)
     if result and not _has_enough_notes(result, pages, settings):
         result = None
     if result and result.confidence >= settings.omr_confidence_threshold:
         return _finalise(result)
 
-    # Audiveris can't read sol-fa at all, so an empty or unsure read may mean
-    # the score isn't staff notation. Claude returns None for staff scores.
-    solfa = run_claude_solfa(image_paths, settings)
-    if solfa is not None:
-        return solfa
+    # An empty or unsure read may still mean the score isn't staff notation.
+    # Claude returns None for staff scores.
+    if not solfa_first:
+        solfa = run_claude_solfa(image_paths, settings)
+        if solfa is not None:
+            return solfa
 
     fallback = run_claude_vision(image_paths, settings)
     if fallback is not None and not _has_enough_notes(fallback, pages, settings):
