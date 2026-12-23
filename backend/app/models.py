@@ -94,6 +94,9 @@ class JobResult(BaseModel):
     musicxml_url: Optional[str] = None
     sounds: dict[str, SoundTracks] = Field(default_factory=dict)  # "voice" | "piano"
     timeline: Optional[Timeline] = None
+    # Every voice's notes (see ``parts.voice_notes``), for the player that
+    # plays them in the browser instead of streaming rendered audio.
+    notes_url: Optional[str] = None
     solfa: dict[str, str] = Field(default_factory=dict)  # voice -> solfa text url
     solfa_combined_url: Optional[str] = None  # whole-piece labelled sol-fa
     solfa_pdf: dict[str, str] = Field(default_factory=dict)  # voice -> sol-fa sheet (PDF) url

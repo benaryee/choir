@@ -1,0 +1,8 @@
+Single piano notes, one every minor third from A1 to F sharp 6, named by MIDI
+note number.
+
+They are from the Salamander Grand Piano by Alexander Holm, licensed under
+Creative Commons Attribution 3.0 (https://creativecommons.org/licenses/by/3.0/),
+taken from the copies in https://github.com/Tonejs/audio (salamander/).
+Changes made here: each note is cut to its first six seconds with a short fade,
+mixed down to one channel, turned up by 11 dB and saved again as MP3.

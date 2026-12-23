@@ -1,8 +1,9 @@
-"""Things only someone with access to the server may do to accounts.
+"""Things only someone with access to the server may do.
 
     python -m app.manage admin 0244123456            make that person an admin
     python -m app.manage admin 0244123456 --remove   make them an ordinary member again
     python -m app.manage people                      list the accounts
+    python -m app.manage notes                       give older songs the notes the trial player needs
 
 There is no way to become an admin from the app itself: the first admin is
 made here, after signing up like anyone else.
@@ -22,7 +23,26 @@ def main(argv: list[str] | None = None) -> int:
     admin.add_argument("phone")
     admin.add_argument("--remove", action="store_true")
     commands.add_parser("people", help="list the accounts")
+    commands.add_parser("notes", help="give songs made before the trial player their notes")
     args = parser.parse_args(argv)
+
+    if args.command == "notes":
+        from .jobs import get_job_store
+        from .pipeline.runner import publish_notes
+
+        done = skipped = 0
+        for job in get_job_store().list_jobs():
+            if job.result.notes_url:
+                continue
+            try:
+                written = publish_notes(job.id)
+            except Exception as exc:  # noqa: BLE001 - one song must not stop the rest
+                print(f"{job.id}: {exc}", file=sys.stderr)
+                written = False
+            done += written
+            skipped += not written
+        print(f"Notes written for {done} song(s); {skipped} left as they were.")
+        return 0
 
     if args.command == "people":
         with db.reading() as conn:

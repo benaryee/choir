@@ -287,6 +287,42 @@ def read_voices(
     return Voices(score=score, parts=parts, assigned=assigned)
 
 
+def voice_notes(voices: Voices) -> dict[str, list[list[float]]]:
+    """Every note each singer sings, as ``[start, length, pitch]``.
+
+    Start and length are in quarter notes from the beginning of the piece,
+    the same measure the timeline uses; pitch is a MIDI note number. A note
+    tied over a beat or a barline is one note, as it is one sound.
+    """
+    out: dict[str, list[list[float]]] = {}
+    for voice, part in voices.sung:
+        notes: list[list[float]] = []
+        held: dict[int, int] = {}  # pitch -> the note in ``notes`` still tied on
+        for el in part.flatten().notes:
+            start = float(el.offset)
+            length = float(el.quarterLength)
+            if length <= 0:
+                continue  # grace notes take no time of their own
+            for single in (el.notes if el.isChord else [el]):
+                pitch = single.pitch.midi
+                tie = single.tie.type if single.tie is not None else None
+                index = held.pop(pitch, None)
+                carried = (
+                    index is not None
+                    and tie in ("stop", "continue")
+                    and abs(notes[index][0] + notes[index][1] - start) < 1e-3
+                )
+                if carried:
+                    notes[index][1] = round(notes[index][1] + length, 4)
+                else:
+                    index = len(notes)
+                    notes.append([round(start, 4), round(length, 4), pitch])
+                if tie in ("start", "continue"):
+                    held[pitch] = index
+        out[voice.value] = notes
+    return out
+
+
 def _write_midi(music, path: Path) -> Path:
     from music21 import midi
 

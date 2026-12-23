@@ -1,15 +1,31 @@
 import { useState } from "react";
 import { changePassword } from "../api";
+import { choosePlayer, usePlayerChoice } from "../lib/playerChoice";
+import type { PlayerChoice } from "../lib/playerChoice";
 import { THEMES, applyTheme, savedTheme } from "../lib/theme";
 import { Field } from "./Field";
 import type { User } from "../types";
 
-/** A person's own details, and where they change their password. */
+const PLAYERS: { id: PlayerChoice; name: string; note: string }[] = [
+  {
+    id: "standard",
+    name: "Standard",
+    note: "Plays a finished recording. Carries on with the screen off.",
+  },
+  {
+    id: "live",
+    name: "New player (trial)",
+    note: "Starts at once, with a volume for every voice. On a phone it needs the screen on.",
+  },
+];
+
+/** A person's own details: the look and the player they use, and their password. */
 export function AccountScreen({ user, onSignOut }: { user: User; onSignOut: () => void }) {
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [busy, setBusy] = useState(false);
   const [theme, setTheme] = useState(savedTheme);
+  const player = usePlayerChoice();
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
 
   const submit = async (e: React.FormEvent) => {
@@ -65,6 +81,30 @@ export function AccountScreen({ user, onSignOut }: { user: User; onSignOut: () =
           ))}
         </div>
         <p className="mt-2 text-xs text-slate-500">Remembered on this phone or computer.</p>
+
+        <h3 className="mt-10 border-b-2 border-slate-900 pb-2 text-lg text-slate-900">Player</h3>
+        <div role="radiogroup" aria-label="Player" className="mt-3 grid gap-2">
+          {PLAYERS.map((option) => (
+            <button
+              key={option.id}
+              type="button"
+              role="radio"
+              aria-checked={player === option.id}
+              onClick={() => choosePlayer(option.id)}
+              className={[
+                "rounded-lg border-2 bg-white p-3 text-left",
+                player === option.id ? "border-slate-900" : "border-slate-200 hover:border-slate-400",
+              ].join(" ")}
+            >
+              <span className="block text-sm font-medium text-slate-800">{option.name}</span>
+              <span className="block text-xs text-slate-500">{option.note}</span>
+            </button>
+          ))}
+        </div>
+        <p className="mt-2 text-xs text-slate-500">
+          Remembered on this phone or computer. The new player's piano is the Salamander Grand Piano by
+          Alexander Holm, used under the Creative Commons Attribution 3.0 licence.
+        </p>
 
         <form onSubmit={submit} className="mt-10 space-y-4">
           <h3 className="border-b-2 border-slate-900 pb-2 text-lg text-slate-900">Password</h3>

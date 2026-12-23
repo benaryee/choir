@@ -15,6 +15,7 @@ music while its sound is still being made.
 """
 from __future__ import annotations
 
+import json
 import logging
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -37,7 +38,7 @@ from ..models import (
 from ..storage import get_storage
 from . import omr as omr_mod
 from . import solfa as solfa_mod
-from .parts import Voices, extract_parts, read_voices
+from .parts import Voices, extract_parts, read_voices, voice_notes
 from .preprocess import preprocess_upload, write_thumbnail
 from .solfa_pdf import write_solfa_pdf
 from .synth import SOUNDS, synthesize
@@ -193,9 +194,11 @@ def _render(job_id: str, voice_overrides: dict[str, VoicePart] | None = None) ->
     # --- The score, on the page before its sound exists -----------------------
     solfa = _Solfa.of(job_id, voices)
     solfa_text_urls = solfa.write_text(out_dir) if solfa else {}
+    notes_url = _save_notes(job_id, voices, out_dir)
 
     def score_ready(job: Job):
         job.result = job.result.model_copy(update=solfa_text_urls)
+        job.result.notes_url = notes_url
         job.result.timeline = Timeline(
             measures=extracted.measure_offsets,
             tempo=extracted.tempo_map,
@@ -220,6 +223,47 @@ def _render(job_id: str, voice_overrides: dict[str, VoicePart] | None = None) ->
         job.status = JobStatus.SUCCEEDED
         job.progress = 1.0
     get_job_store().update(job_id, finalize)
+
+
+def _save_notes(job_id: str, voices: Voices, out_dir: Path) -> str | None:
+    """Keep every voice's notes where the page can fetch them."""
+    try:
+        notes = voice_notes(voices)
+    except Exception:  # noqa: BLE001 - only the trial player needs them
+        logger.exception("Could not list the notes of job %s", job_id)
+        return None
+    path = out_dir / "notes.json"
+    path.write_text(json.dumps(notes, separators=(",", ":")), encoding="utf-8")
+    return get_storage().save_file(f"{job_id}/notes.json", path)
+
+
+def publish_notes(job_id: str) -> bool:
+    """Give a song made before the notes were kept its ``notes_url``.
+
+    The voices are the ones the song was made with, as its detected parts
+    record them. True if the notes were written.
+    """
+    job = get_job_store().get(job_id)
+    score = get_settings().output_dir / job_id / "score.musicxml"
+    if job is None or job.status != JobStatus.SUCCEEDED or not score.exists():
+        return False
+    told = {
+        part.id: part.suggested_voice
+        for part in job.detected_parts if part.suggested_voice is not None
+    }
+    voices = read_voices(score.read_text(encoding="utf-8"), told or None)
+    url = _save_notes(job_id, voices, score.parent)
+    if url is None:
+        return False
+    _set_result(job_id, notes_url=url)
+    return True
+
+
+def _set_result(job_id: str, **fields):
+    def mutate(job: Job):
+        for key, value in fields.items():
+            setattr(job.result, key, value)
+    return get_job_store().update(job_id, mutate)
 
 
 def _render_sounds(

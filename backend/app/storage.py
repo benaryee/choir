@@ -21,6 +21,7 @@ _CONTENT_TYPES = {
     ".solfa": "text/plain; charset=utf-8",
     ".pdf": "application/pdf",
     ".txt": "text/plain; charset=utf-8",
+    ".json": "application/json",
 }
 
 

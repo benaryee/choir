@@ -88,6 +88,8 @@ export interface JobResult {
   // Empty when the server has no synthesiser set up.
   sounds: Partial<Record<Sound, SoundTracks>>;
   timeline: Timeline | null;
+  // Every voice's notes, for the player that plays them on the device.
+  notes_url?: string | null;
   solfa: Partial<Record<Voice, string>>;
   solfa_combined_url: string | null;
   // Printable sol-fa sheets (PDF); empty when they could not be written.
