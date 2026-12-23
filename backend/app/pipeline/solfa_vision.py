@@ -22,6 +22,13 @@ logger = logging.getLogger(__name__)
 
 _VOICES = tuple(voice.value for voice in SATB)
 
+# How much work the model puts into a transcription. Measured on seven real
+# uploads read side by side (2026-12-23): "medium" gave the same notes as
+# "high" (as close as two "high" readings of one page are to each other) in
+# about a sixth less time; "low" was four times faster but got the bars or
+# the repeats wrong on four of the seven.
+_EFFORT = "medium"
+
 TRANSCRIBE_PROMPT = """\
 These images are the pages of one choral score, in order. First decide which \
 notation it is written in:
@@ -135,6 +142,7 @@ def transcribe_solfa_pages(image_paths: list[Path], settings: Settings) -> str |
         settings,
         max_tokens=64000,
         output_format={"type": "json_schema", "schema": _OUTPUT_SCHEMA},
+        effort=_EFFORT,
     )
     if text is None:
         return None

@@ -44,8 +44,12 @@ def read_pages(
     *,
     max_tokens: int,
     output_format: dict | None = None,
+    effort: str = "high",
 ) -> str | None:
     """Send the pages and ``prompt`` to Claude and return its text reply.
+
+    ``effort`` is how much work the model puts into the reply: less is faster
+    and cheaper, and can be less careful.
 
     Returns ``None`` when Claude isn't configured or the call doesn't finish
     cleanly - the caller then continues down the OMR cascade.
@@ -60,7 +64,7 @@ def read_pages(
     client = anthropic.Anthropic(api_key=settings.anthropic_api_key)
     content: list[dict] = [_image_block(p) for p in image_paths]
     content.append({"type": "text", "text": prompt})
-    output_config: dict = {"effort": "high"}
+    output_config: dict = {"effort": effort}
     if output_format is not None:
         output_config["format"] = output_format
 
